@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<index version="1" name="BTONE" commit="ce543addac30a5df62b028d7c957f64f76d5427b">
+  <category name="BTONE - Tronboard">
+    <reapack name="tronboard.jsfx" type="effect" desc="BTONE - Tronboard (Multi-FX &amp; Amp Modeler)">
+      <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
+        <source>https://github.com/btonedev-coder/BTONE/raw/ce543addac30a5df62b028d7c957f64f76d5427b/BTONE%20-%20Tronboard/tronboard.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="BTONE 73 DRIVE">
+    <reapack name="BTONE73DRIVE.jsfx" type="effect" desc="BTONE 73 DRIVE">
+      <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
+        <source>https://github.com/btonedev-coder/BTONE/raw/ce543addac30a5df62b028d7c957f64f76d5427b/BTONE%2073%20DRIVE/BTONE73DRIVE.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+</index>
