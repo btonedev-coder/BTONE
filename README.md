@@ -8,6 +8,7 @@ Professional guitar effects plugins developed by **BTONE** (Bryan Durán Badilla
 |--------|------|-------------|
 | **BTONE - Tronboard** | Multi-FX Pedalboard | Complete signal chain with 46 effects across 6 categories (Dynamics, Drive, Amps, Cabs, Modulation, Delay/Reverb) in 12 serial slots |
 | **BTONE 73 DRIVE** | Overdrive/Preamp | Neve 1073-style preamp with transformer emulation, tilt EQ, soft clipping, Hi-Gain & Bright switches |
+| **CLASSIC CONSOLE** | Channel Strip | Classic consoles emulation |
 
 ---
 
