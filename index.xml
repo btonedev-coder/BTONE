@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="BTONE" commit="ce543addac30a5df62b028d7c957f64f76d5427b">
+<index version="1" name="BTONE" commit="e3c45026edeafae606d5fda02a5cd003d39f5e46">
   <category name="BTONE - Tronboard">
     <reapack name="tronboard.jsfx" type="effect" desc="BTONE - Tronboard (Multi-FX &amp; Amp Modeler)">
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
@@ -11,6 +11,22 @@
     <reapack name="BTONE73DRIVE.jsfx" type="effect" desc="BTONE 73 DRIVE">
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
         <source>https://github.com/btonedev-coder/BTONE/raw/ce543addac30a5df62b028d7c957f64f76d5427b/BTONE%2073%20DRIVE/BTONE73DRIVE.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="CLASSICCONSOLE">
+    <reapack name="CLASSICCONSOLE.jsfx" type="effect" desc="BTONE - Classic Console">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular analog console channel strip. Preamp + 4-band EQ + compressor/limiter with SSL, Neve, API, Trident and Helios inspired voicings. Zero-latency JSFX.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-08T16:39:13Z">
+        <source>https://github.com/btonedev-coder/BTONE/raw/e3c45026edeafae606d5fda02a5cd003d39f5e46/CLASSICCONSOLE/CLASSICCONSOLE.jsfx</source>
       </version>
     </reapack>
   </category>
