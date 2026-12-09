@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="BTONE" commit="470f7cda22ee7daee816501d6fe1746fd46b013f">
+<index version="1" name="BTONE" commit="9523ec1ffc60997be2576abc53e10b18ff5f0c3d">
   <category name="BTONE - Tronboard">
     <reapack name="tronboard.jsfx" type="effect" desc="BTONE - Tronboard (Multi-FX &amp; Amp Modeler)">
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
@@ -11,6 +11,29 @@
     <reapack name="BTONE73DRIVE.jsfx" type="effect" desc="BTONE 73 DRIVE">
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
         <source>https://github.com/btonedev-coder/BTONE/raw/ce543addac30a5df62b028d7c957f64f76d5427b/BTONE%2073%20DRIVE/BTONE73DRIVE.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-09T22:10:15Z">
+        <changelog><![CDATA[ReaPack now installs the GUI image assets automatically.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE.jsfx</source>
+        <source file="BTONE73DRIVE_bg.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_bg.png</source>
+        <source file="BTONE73DRIVE_toggle_off.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_toggle_off.png</source>
+        <source file="BTONE73DRIVE_toggle_on.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_toggle_on.png</source>
+        <source file="BTONE73DRIVE_led_off.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_led_off.png</source>
+        <source file="BTONE73DRIVE_ptr_input.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_input.png</source>
+        <source file="BTONE73DRIVE_ptr_drive.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_drive.png</source>
+        <source file="BTONE73DRIVE_ptr_tone.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_tone.png</source>
+        <source file="BTONE73DRIVE_ptr_output.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_output.png</source>
+        <source file="BTONE73DRIVE_ptr_transformer.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_transformer.png</source>
+        <source file="BTONE73DRIVE_ptr_softclip.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_softclip.png</source>
+        <source file="BTONE73DRIVE_knob_drive.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_knob_drive.png</source>
+        <source file="BTONE73DRIVE_knob_strip.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_knob_strip.png</source>
+        <source file="BTONE73DRIVE_knob_drive_strip.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_knob_drive_strip.png</source>
+        <source file="BTONE73DRIVE_light_on.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_light_on.png</source>
+        <source file="BTONE73DRIVE_light_off.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_light_off.png</source>
+        <source file="BTONE73DRIVE_switch_on.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_switch_on.png</source>
+        <source file="BTONE73DRIVE_switch_off.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_switch_off.png</source>
+        <source file="BTONE73DRIVE_button_up.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_button_up.png</source>
+        <source file="BTONE73DRIVE_button_down.png">https://github.com/btonedev-coder/BTONE/raw/9523ec1ffc60997be2576abc53e10b18ff5f0c3d/BTONE%2073%20DRIVE/BTONE73DRIVE_button_down.png</source>
       </version>
     </reapack>
   </category>
