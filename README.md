@@ -30,6 +30,8 @@ Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla)
 3. Right-click each plugin → **Install**
 4. Restart Reaper (or re-scan FX)
 
+> **BTONE 73 DRIVE** uses external GUI image files. ReaPack downloads and installs them automatically (declared via `provides:` in the JSFX header), so no manual steps are needed. If you update from an older version, run **Extensions → ReaPack → Synchronize packages**.
+
 ### 3. Use in Your Projects
 - **FX Browser** → Search "BTONE"
 - Drag to any track
