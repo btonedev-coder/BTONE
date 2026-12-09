@@ -1,8 +1,29 @@
 desc:BTONE 73 DRIVE
 author:BTONE
-version:1.0.0
+version:1.0.1
+changelog: ReaPack now installs the GUI image assets automatically.
 tags:overdrive neve 1073 transformer saturation pedal
 options:no_meter
+provides:
+  BTONE73DRIVE_bg.png
+  BTONE73DRIVE_toggle_off.png
+  BTONE73DRIVE_toggle_on.png
+  BTONE73DRIVE_led_off.png
+  BTONE73DRIVE_ptr_input.png
+  BTONE73DRIVE_ptr_drive.png
+  BTONE73DRIVE_ptr_tone.png
+  BTONE73DRIVE_ptr_output.png
+  BTONE73DRIVE_ptr_transformer.png
+  BTONE73DRIVE_ptr_softclip.png
+  BTONE73DRIVE_knob_drive.png
+  BTONE73DRIVE_knob_strip.png
+  BTONE73DRIVE_knob_drive_strip.png
+  BTONE73DRIVE_light_on.png
+  BTONE73DRIVE_light_off.png
+  BTONE73DRIVE_switch_on.png
+  BTONE73DRIVE_switch_off.png
+  BTONE73DRIVE_button_up.png
+  BTONE73DRIVE_button_down.png
 
 slider1:slider_input=50<0,100,0.1>-INPUT
 slider2:slider_drive=30<0,100,0.1>-DRIVE
