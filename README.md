@@ -1,6 +1,6 @@
 # BTONE Effects Collection for Reaper
 
-Professional guitar effects plugins developed by **BTONE** (Bryan Durán Badilla), designed for Reaper and installable via **ReaPack**.
+Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla), designed for Reaper and installable via **ReaPack**.
 
 ## 📦 Plugins Included
 
@@ -9,6 +9,7 @@ Professional guitar effects plugins developed by **BTONE** (Bryan Durán Badilla
 | **BTONE - Tronboard** | Multi-FX Pedalboard | Complete signal chain with 46 effects across 6 categories (Dynamics, Drive, Amps, Cabs, Modulation, Delay/Reverb) in 12 serial slots |
 | **BTONE 73 DRIVE** | Overdrive/Preamp | Neve 1073-style preamp with transformer emulation, tilt EQ, soft clipping, Hi-Gain & Bright switches |
 | **CLASSIC CONSOLE** | Channel Strip | Classic consoles emulation |
+| **BTONE - Darkchild-67** | Compressor / Vari-Mu | Fairchild 670-style stereo compressor with feedback topology, program-dependent release and tube coloration |
 
 ---
 
@@ -83,6 +84,20 @@ If you prefer not to use ReaPack:
 
 **Signal Chain:**
 `Input Gain → Transformer (HP→Body→HF) → Preamp Saturation → DC Block → Tilt EQ → Bright Boost → Soft Clip → Output LP → Level`
+
+### BTONE - Darkchild-67
+**Category:** Compressor / Vari-Mu  
+**Channels:** Dual mono, stereo linked, Left/Right and Lat/Vert (Mid/Side)  
+**Controls (per channel):** Input Gain, Threshold, Time Constant (1-6), DC Bias (knee)  
+**Global:** AGC Mode, Link Mode, Sidechain HPF, Dry/Wet Mix
+
+**DSP:**
+- Feedback (vari-mu) topology like the real Fairchild 670
+- Peak detector with two-stage program-dependent release
+- Smooth-knee progressive gain reduction curve (no hard threshold)
+- 6386 tube coloration with bias shifting as gain reduction increases (even harmonics grow with compression)
+- Input/output transformers with soft cubic saturation
+- Mid/Side and stereo-linked operation for mastering and bus work
 
 ---
 
