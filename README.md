@@ -21,7 +21,7 @@ Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla)
 2. Go to **Extensions → ReaPack → Import a repository**
 3. Paste this URL:
    ```
-   https://github.com/btonedev-coder/BTONE/raw/main/index.xml
+   https://raw.githubusercontent.com/btonedev-coder/BTONE/main/index.xml
    ```
 4. Click **OK**
 
