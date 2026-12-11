@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="BTONE" commit="9523ec1ffc60997be2576abc53e10b18ff5f0c3d">
+<index version="1" name="BTONE" commit="dfea81cf9d87913ed33334f334644aee97483917">
   <category name="BTONE - Tronboard">
     <reapack name="tronboard.jsfx" type="effect" desc="BTONE - Tronboard (Multi-FX &amp; Amp Modeler)">
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
@@ -57,6 +57,23 @@
     <reapack name="DARKCHILD-67.jsfx" type="effect" desc="BTONE - Darkchild-67 (Fairchild 670 Emulation)">
       <version name="1.2.1" author="BTONE" time="2026-12-09T21:32:39Z">
         <source>https://github.com/btonedev-coder/BTONE/raw/470f7cda22ee7daee816501d6fe1746fd46b013f/DARKCHILD-67/DARKCHILD-67.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="SPLITBOARD">
+    <reapack name="SplitBoard_MultiFX.jsfx" type="effect" desc="BTONE - SplitBoard MultiFX (10-Stage Serial + Parallel Guitar Multi-FX &amp; Amp Modeler)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Guitar multi-FX and amp modeler with 10 serial pre-FX slots plus two parallel paths (Dry/Modulation and Stereo Ambience). 46 effects, 10 factory preset banks with rename, parallel blend, duck, phase invert and stereo spread. Zero-latency JSFX.\par}
+}
+]]></description>
+      </metadata>
+      <version name="2.1.0" author="BTONE" time="2026-12-11T04:29:38Z">
+        <changelog><![CDATA[Initial ReaPack release. 18 slots (10 serial + 2 parallel paths of 4), 46 effects and 10 factory preset banks.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/dfea81cf9d87913ed33334f334644aee97483917/SPLITBOARD/SplitBoard_MultiFX.jsfx</source>
       </version>
     </reapack>
   </category>
