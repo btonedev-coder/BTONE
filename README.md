@@ -7,6 +7,7 @@ Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla)
 | Plugin | Type | Description |
 |--------|------|-------------|
 | **BTONE - Tronboard** | Multi-FX Pedalboard | Complete signal chain with 46 effects across 6 categories (Dynamics, Drive, Amps, Cabs, Modulation, Delay/Reverb) in 12 serial slots |
+| **BTONE - SplitBoard MultiFX** | Multi-FX / Parallel Rig | 10 serial slots plus 2 parallel paths of 4 slots each, 46 effects, 10 preset banks and parallel blend/duck/spread |
 | **BTONE 73 DRIVE** | Overdrive/Preamp | Neve 1073-style preamp with transformer emulation, tilt EQ, soft clipping, Hi-Gain & Bright switches |
 | **CLASSIC CONSOLE** | Channel Strip | Classic consoles emulation |
 | **BTONE - Darkchild-67** | Compressor / Vari-Mu | Fairchild 670-style stereo compressor with feedback topology, program-dependent release and tube coloration |
@@ -70,6 +71,31 @@ If you prefer not to use ReaPack:
 - 10 user preset banks with rename
 - Neon/TRON-style GUI with real-time meters
 - Full parameter automation
+
+### BTONE - SplitBoard MultiFX
+**Category:** Multi-FX / Amp Modeler  
+**Slots:** 18 total
+- **Serial chain:** 10 pre-FX slots (two rows)
+- **Path A — Dry / Modulation:** 4 slots
+- **Path B — Parallel Stereo Ambience:** 4 slots
+
+**Effects:** 46 modules across 6 categories:
+- **Dyn & Tuner:** Compressor, Gate, Auto-Wah, Cry Wah, Tuner, Octaver
+- **Drive & Boost:** Booster, TS808, Klon, Blues Driver, Super OD, Distortion, Rat, Fuzz, Muff, **73 Drive**
+- **Amplifiers:** 10 amp models (Fender, Bassman, Tweed, Vox, Plexi, JCM800, Orange, Mesa, 5150, JC-120)
+- **Cabinets:** 5 cab sims (1x12, 2x12, 4x10, 4x12 GB, 4x12 V30)
+- **EQ & Mod:** 5-band EQ, Parametric EQ, Chorus, Flanger, Phaser, Tremolo, Rotary
+- **Delay & Rev:** Digital Delay, Analog Delay, Tape Echo, Space Echo, Hall/Plate/Spring/Shimmer Reverb
+
+**Features:**
+- 10 serial slots feeding two independent parallel paths
+- Independent Path A/B level and pan with parallel blend fader
+- Stereo spread (mid/side width) and phase invert on Path B
+- Ducking of the parallel reverb while the dry signal plays
+- Optional low-pass filter on the parallel return
+- 10 factory preset banks with Save / New Preset / Load / Rename
+- Per-slot bypass and dual input/output meters
+- Neon/TRON-style GUI with real-time meters
 
 ### BTONE 73 DRIVE
 **Category:** Overdrive / Preamp  
