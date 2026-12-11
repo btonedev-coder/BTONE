@@ -1,0 +1,2598 @@
+desc:BTONE - SplitBoard MultiFX (10-Stage Serial + Parallel Guitar Multi-FX & Amp Modeler)
+author:BTONE
+version:2.1.0
+changelog: Initial ReaPack release. 18 slots (10 serial + 2 parallel paths of 4), 46 effects and 10 factory preset banks.
+about:Guitar multi-FX and amp modeler with 10 serial pre-FX slots plus two parallel paths (Dry/Modulation and Stereo Ambience). 46 effects, 10 factory preset banks with rename, parallel blend, duck, phase invert and stereo spread. Zero-latency JSFX.
+tags:guitar multi-fx parallel amp cab distortion overdrive modulation delay reverb tuner
+options:no_meter want_all_kb
+
+in_pin:Input L
+in_pin:Input R
+out_pin:Output L
+out_pin:Output R
+
+slider1:0.5<0,1,0.001>-Master Input
+slider2:0.5<0,1,0.001>-Master Output
+slider3:0<0,1,1>-Global Bypass
+
+@init
+ext_noinit = 1;
+
+MEM_MAGIC_VAL=88776704;
+NUM_SLOTS=18;
+SERIAL_SLOTS=10; PATH_A_START=10; PATH_A_COUNT=4; PATH_B_START=14; PATH_B_COUNT=4;
+SLOT_CFG_BASE=100; SLOT_CFG_STRIDE=16;
+ROUTE_BASE=400; ROUTE_DSP_BASE=420;
+USER_PRESET_BASE=6000; PRESET_STRIDE=200;
+SLOT_DSP_BASE=600; SLOT_DSP_STRIDE=256;
+SLOT_BUF_BASE=10000; SLOT_BUF_STRIDE=140000;
+
+FX_EMPTY=0;
+FX_COMP=1; FX_GATE=2; FX_AUTOWAH=3; FX_CRYWAH=4; FX_TUNER=5; FX_OCTAVER=6;
+FX_BOOSTER=7; FX_TS808=8; FX_KLON=9; FX_BLUESDRV=10; FX_SUPEROD=11;
+FX_DIST=12; FX_RAT=13; FX_FUZZ=14; FX_MUFF=15; FX_73DRIVE=16;
+FX_AMP_FENDER=17; FX_AMP_BASSMAN=18; FX_AMP_TWEED=19; FX_AMP_VOX=20; FX_AMP_PLEXI=21;
+FX_AMP_JCM800=22; FX_AMP_ORANGE=23; FX_AMP_MESA=24; FX_AMP_5150=25; FX_AMP_JC120=26;
+FX_CAB_112BF=27; FX_CAB_212AC=28; FX_CAB_410TW=29; FX_CAB_412GB=30; FX_CAB_412V30=31;
+FX_EQ5=32; FX_PARAEQ=33; FX_CHORUS=34; FX_FLANGER=35; FX_PHASER=36; FX_TREMOLO=37; FX_ROTARY=38;
+FX_DELAY=39; FX_ANALOG_DLY=40; FX_TAPE_ECHO=41; FX_SPACE_ECHO=42;
+FX_REV_HALL=43; FX_REV_PLATE=44; FX_REV_SPRING=45; FX_REV_SHIMMER=46;
+
+function clamp(v, lo, hi) ( v < lo ? lo : (v > hi ? hi : v); );
+function soft_tanh(x) local(x2) ( x=clamp(x,-4.5,4.5); x2=x*x; x*(27+x2)/(27+9*x2); );
+function db2lin(db) ( exp(db * 0.11512925464970229); );
+
+// ROUTE_BASE indices
+// 0=A level 1=A pan 2=B level 3=B pan 4=blend 5=spread 6=phase invert 7=duck 8=b-path low cut
+function route_defaults() local(rb) (
+  rb=ROUTE_BASE;
+  rb[0]=0.8; rb[1]=0.5; rb[2]=0.8; rb[3]=0.5; rb[4]=0.5;
+  rb[5]=0.5; rb[6]=0.0; rb[7]=0.35; rb[8]=0.0;
+  memset(ROUTE_DSP_BASE,0,64);
+);
+function fader_gain(v) ( v<=0.004 ? 0 : (v<=0.8 ? sqr(v/0.8) : db2lin((v-0.8)*45)); );
+function get_slot_path(sl) ( sl<10 ? 0 : (sl<14 ? 1 : 2); );
+
+function bq_set_lp(base, freq, q) local(sr, w0, cs, sn, alpha, a0, b0) (
+  sr=max(srate,44100); freq=clamp(freq,20,sr*0.45); q=max(q,0.2);
+  w0=2*$pi*freq/sr; cs=cos(w0); sn=sin(w0); alpha=sn/(2*q); a0=1+alpha;
+  b0=(1-cs)*0.5/a0; base[0]=b0; base[1]=(1-cs)/a0; base[2]=b0; base[3]=(-2*cs)/a0; base[4]=(1-alpha)/a0;
+);
+function bq_set_hp(base, freq, q) local(sr, w0, cs, sn, alpha, a0, b0) (
+  sr=max(srate,44100); freq=clamp(freq,20,sr*0.45); q=max(q,0.2);
+  w0=2*$pi*freq/sr; cs=cos(w0); sn=sin(w0); alpha=sn/(2*q); a0=1+alpha;
+  b0=(1+cs)*0.5/a0; base[0]=b0; base[1]=-(1+cs)/a0; base[2]=b0; base[3]=(-2*cs)/a0; base[4]=(1-alpha)/a0;
+);
+function bq_set_bp(base, freq, q) local(sr, w0, cs, sn, alpha, a0) (
+  sr=max(srate,44100); freq=clamp(freq,30,sr*0.45); q=max(q,0.25);
+  w0=2*$pi*freq/sr; cs=cos(w0); sn=sin(w0); alpha=sn/(2*q); a0=1+alpha;
+  base[0]=alpha/a0; base[1]=0; base[2]=-alpha/a0; base[3]=(-2*cs)/a0; base[4]=(1-alpha)/a0;
+);
+function bq_set_peak(base, freq, q, db) local(sr, A, w0, cs, sn, alpha, a0) (
+  sr=max(srate,44100); freq=clamp(freq,20,sr*0.45); q=max(q,0.2);
+  A=exp(db*0.05756462732485114); w0=2*$pi*freq/sr; cs=cos(w0); sn=sin(w0); alpha=sn/(2*q); a0=1+alpha/A;
+  base[0]=(1+alpha*A)/a0; base[1]=(-2*cs)/a0; base[2]=(1-alpha*A)/a0; base[3]=(-2*cs)/a0; base[4]=(1-alpha/A)/a0;
+);
+function bq_set_lshelf(base, freq, q, db) local(sr, A, w0, cs, sn, alpha, sq, a0) (
+  sr=max(srate,44100); freq=clamp(freq,20,sr*0.45);
+  A=exp(db*0.05756462732485114); w0=2*$pi*freq/sr; cs=cos(w0); sn=sin(w0); alpha=sn/(2*max(q,0.3)); sq=2*sqrt(A)*alpha;
+  a0=(A+1)+(A-1)*cs+sq;
+  base[0]=(A*((A+1)-(A-1)*cs+sq))/a0; base[1]=(2*A*((A-1)-(A+1)*cs))/a0; base[2]=(A*((A+1)-(A-1)*cs-sq))/a0;
+  base[3]=(-2*((A-1)+(A+1)*cs))/a0; base[4]=((A+1)+(A-1)*cs-sq)/a0;
+);
+function bq_set_hshelf(base, freq, q, db) local(sr, A, w0, cs, sn, alpha, sq, a0) (
+  sr=max(srate,44100); freq=clamp(freq,20,sr*0.45);
+  A=exp(db*0.05756462732485114); w0=2*$pi*freq/sr; cs=cos(w0); sn=sin(w0); alpha=sn/(2*max(q,0.3)); sq=2*sqrt(A)*alpha;
+  a0=(A+1)-(A-1)*cs+sq;
+  base[0]=(A*((A+1)+(A-1)*cs+sq))/a0; base[1]=(-2*A*((A-1)+(A+1)*cs))/a0; base[2]=(A*((A+1)+(A-1)*cs-sq))/a0;
+  base[3]=(2*((A-1)-(A+1)*cs))/a0; base[4]=((A+1)-(A-1)*cs-sq)/a0;
+);
+function bq_proc_L(base, x) local(y) (
+  x = x + 0.000000000000001;
+  y=base[0]*x+base[5]; base[5]=base[1]*x-base[3]*y+base[6]; base[6]=base[2]*x-base[4]*y;
+  base[5] = (base[5] > -0.000000000000001 && base[5] < 0.000000000000001) ? 0.0 : base[5];
+  base[6] = (base[6] > -0.000000000000001 && base[6] < 0.000000000000001) ? 0.0 : base[6];
+  y;
+);
+function bq_proc_R(base, x) local(y) (
+  x = x + 0.000000000000001;
+  y=base[0]*x+base[7]; base[7]=base[1]*x-base[3]*y+base[8]; base[8]=base[2]*x-base[4]*y;
+  base[7] = (base[7] > -0.000000000000001 && base[7] < 0.000000000000001) ? 0.0 : base[7];
+  base[8] = (base[8] > -0.000000000000001 && base[8] < 0.000000000000001) ? 0.0 : base[8];
+  y;
+);
+
+function clear_slot_dsp(s) local(dsp, buf, bi) (
+  dsp = SLOT_DSP_BASE + s * SLOT_DSP_STRIDE;
+  memset(dsp, 0, SLOT_DSP_STRIDE);
+  // Set unity passthrough on all 6 biquads as safe default
+  bi = 0; loop(6, dsp[bi * 10] = 1.0; bi += 1;);
+  // Zero modulation/delay/reverb state indices (60-149) so old FX state
+  // does not leak into a newly loaded effect in the same slot
+  bi = 60; loop(90, dsp[bi] = 0.0; bi += 1;);
+  buf = SLOT_BUF_BASE + s * SLOT_BUF_STRIDE;
+  memset(buf, 0, SLOT_BUF_STRIDE);
+);
+
+function set_slot_fx(s, fx_id) local(cfg) (
+  cfg = SLOT_CFG_BASE + s * SLOT_CFG_STRIDE;
+  cfg[0]=fx_id; cfg[1]=0; cfg[2]=0.5; cfg[3]=0.5; cfg[4]=0.5; cfg[5]=0.5; cfg[6]=0.5; cfg[7]=0.5;
+  fx_id==FX_COMP ? ( cfg[2]=0.45; cfg[3]=0.45; cfg[4]=0.25; cfg[5]=0.45; cfg[6]=0.55; cfg[7]=1.0; );
+  fx_id==FX_GATE ? ( cfg[2]=0.25; cfg[3]=0.15; cfg[4]=0.35; cfg[5]=0.85; );
+  fx_id==FX_AUTOWAH ? ( cfg[2]=0.60; cfg[3]=0.55; cfg[4]=0.50; cfg[5]=0.85; );
+  fx_id==FX_CRYWAH ? ( cfg[2]=0.50; cfg[3]=0.60; cfg[4]=0.55; cfg[5]=0.90; );
+  fx_id==FX_TUNER ? ( cfg[2]=0.0; );
+  fx_id==FX_OCTAVER ? ( cfg[2]=0.60; cfg[3]=0.35; cfg[4]=0.75; cfg[5]=0.55; );
+  fx_id==FX_BOOSTER ? ( cfg[2]=0.55; cfg[3]=0.55; cfg[4]=0.40; );
+  (fx_id>=FX_TS808 && fx_id<=FX_SUPEROD) ? ( cfg[2]=0.48; cfg[3]=0.56; cfg[4]=0.60; );
+  (fx_id==FX_DIST || fx_id==FX_RAT) ? ( cfg[2]=0.60; cfg[3]=0.48; cfg[4]=0.56; );
+  fx_id==FX_FUZZ ? ( cfg[2]=0.68; cfg[3]=0.50; cfg[4]=0.50; cfg[5]=0.55; );
+  fx_id==FX_MUFF ? ( cfg[2]=0.70; cfg[3]=0.55; cfg[4]=0.40; cfg[5]=0.55; );
+  fx_id==FX_73DRIVE ? ( cfg[2]=0.48; cfg[3]=0.50; cfg[4]=0.60; cfg[5]=0.50; cfg[6]=0.30; cfg[7]=0.50; );
+  (fx_id>=FX_AMP_FENDER && fx_id<=FX_AMP_JC120) ? ( cfg[2]=0.48; cfg[3]=0.52; cfg[4]=0.54; cfg[5]=0.62; cfg[6]=0.56; cfg[7]=0.60; );
+  fx_id==FX_AMP_MESA || fx_id==FX_AMP_5150 ? ( cfg[2]=0.72; cfg[4]=0.45; cfg[5]=0.65; );
+  fx_id==FX_AMP_JC120 ? ( cfg[2]=0.22; cfg[7]=0.68; );
+  (fx_id>=FX_CAB_112BF && fx_id<=FX_CAB_412V30) ? ( cfg[2]=0.55; cfg[3]=0.50; cfg[4]=0.45; cfg[5]=0.65; );
+  fx_id==FX_EQ5 ? ( cfg[2]=0.52; cfg[3]=0.46; cfg[4]=0.55; cfg[5]=0.58; cfg[6]=0.52; cfg[7]=0.50; );
+  fx_id==FX_PARAEQ ? ( cfg[2]=0.18; cfg[3]=0.75; cfg[4]=0.52; cfg[5]=0.48; cfg[6]=0.55; cfg[7]=0.50; );
+  fx_id==FX_CHORUS ? ( cfg[2]=0.35; cfg[3]=0.68; cfg[4]=0.68; cfg[5]=0.65; );
+  fx_id==FX_FLANGER ? ( cfg[2]=0.30; cfg[3]=0.72; cfg[4]=0.74; cfg[5]=0.65; );
+  fx_id==FX_PHASER ? ( cfg[2]=0.32; cfg[3]=0.75; cfg[4]=0.62; cfg[5]=0.75; );
+  fx_id==FX_TREMOLO ? ( cfg[2]=0.42; cfg[3]=0.78; cfg[4]=0.35; cfg[5]=0.50; );
+  fx_id==FX_ROTARY ? ( cfg[2]=0.38; cfg[3]=0.68; cfg[4]=0.55; cfg[5]=0.30; cfg[6]=0.85; );
+  fx_id==FX_DELAY ? ( cfg[2]=0.40; cfg[3]=0.48; cfg[4]=0.68; cfg[5]=0.20; cfg[6]=0.45; cfg[7]=0.45; );
+  fx_id==FX_ANALOG_DLY ? ( cfg[2]=0.42; cfg[3]=0.52; cfg[4]=0.55; cfg[5]=0.35; cfg[6]=0.30; cfg[7]=0.48; );
+  fx_id==FX_TAPE_ECHO ? ( cfg[2]=0.45; cfg[3]=0.54; cfg[4]=0.40; cfg[5]=0.45; cfg[6]=0.40; cfg[7]=0.48; );
+  fx_id==FX_SPACE_ECHO ? ( cfg[2]=0.44; cfg[3]=0.56; cfg[4]=0.68; cfg[5]=0.38; cfg[6]=0.35; cfg[7]=0.50; );
+  fx_id==FX_REV_HALL ? ( cfg[2]=0.58; cfg[3]=0.22; cfg[4]=0.35; cfg[5]=0.62; cfg[6]=0.25; cfg[7]=0.45; );
+  fx_id==FX_REV_PLATE ? ( cfg[2]=0.55; cfg[3]=0.05; cfg[4]=0.25; cfg[5]=0.75; cfg[6]=0.40; cfg[7]=0.45; );
+  fx_id==FX_REV_SPRING ? ( cfg[2]=0.48; cfg[3]=0.12; cfg[4]=0.35; cfg[5]=0.58; cfg[6]=0.55; cfg[7]=0.45; );
+  fx_id==FX_REV_SHIMMER ? ( cfg[2]=0.76; cfg[3]=0.30; cfg[4]=0.32; cfg[5]=0.72; cfg[6]=0.60; cfg[7]=0.50; );
+  clear_slot_dsp(s);
+);
+
+function proc_slot(idx) local(smp_cfg, smp_fx, smp_byp) (
+    smp_cfg = SLOT_CFG_BASE + idx * SLOT_CFG_STRIDE;
+    smp_fx = smp_cfg[0]; smp_byp = smp_cfg[1];
+    (smp_fx > 0 && smp_byp == 0) ? (
+      smp_dsp = SLOT_DSP_BASE + idx * SLOT_DSP_STRIDE;
+      smp_buf = SLOT_BUF_BASE + idx * SLOT_BUF_STRIDE;
+      smp_p0=smp_cfg[2]; smp_p1=smp_cfg[3]; smp_p2=smp_cfg[4]; smp_p3=smp_cfg[5]; smp_p4=smp_cfg[6]; smp_p5=smp_cfg[7];
+
+      smp_fx == FX_COMP ? (
+        det=max(abs(sL),abs(sR))+0.000000000001;
+        att=exp(-1/(sr_hz*(0.001+smp_p2*0.06))); rel=exp(-1/(sr_hz*(0.03+smp_p3*0.45)));
+        env=smp_dsp[60]; env=det>env ? (att*env+(1-att)*det) : (rel*env+(1-rel)*det); smp_dsp[60]=env;
+        th=db2lin(-38+(1-smp_p0)*34); rat=1.5+smp_p1*10.5;
+        gr=env>th ? exp((1/rat-1)*log(env/th)) : 1.0; mk=db2lin(smp_p4*18);
+        sL=sL*(1-smp_p5)+sL*gr*mk*smp_p5; sR=sR*(1-smp_p5)+sR*gr*mk*smp_p5;
+      )
+      : smp_fx == FX_GATE ? (
+        det=max(abs(sL),abs(sR)); th=db2lin(-72+smp_p0*52);
+        att=exp(-1/(sr_hz*(0.0005+smp_p1*0.02))); rel=exp(-1/(sr_hz*(0.02+smp_p2*0.40)));
+        target=det>=th ? 1.0 : (1.0-smp_p3);
+        g_cur=smp_dsp[60]; g_cur=target>g_cur ? (att*g_cur+(1-att)*target) : (rel*g_cur+(1-rel)*target);
+        smp_dsp[60]=g_cur; sL*=g_cur; sR*=g_cur;
+      )
+      : smp_fx == FX_AUTOWAH ? (
+        det=max(abs(sL),abs(sR)); env=smp_dsp[60]; env=det>env ? (0.985*env+0.015*det) : (0.9994*env+0.0006*det); smp_dsp[60]=env;
+        sweep=clamp(env*(2.5+smp_p0*24),0,1); wf=240+sweep*(1200+smp_p2*2600);
+        bq_set_bp(smp_dsp+0,wf,1.5+smp_p1*5.5);
+        wL=bq_proc_L(smp_dsp+0,sL)*2.2; wR=bq_proc_R(smp_dsp+0,sR)*2.2;
+        sL=sL*(1-smp_p3)+wL*smp_p3; sR=sR*(1-smp_p3)+wR*smp_p3;
+      )
+      : smp_fx == FX_CRYWAH ? (
+        wf=350*exp(smp_p0*log(2200/350)); bq_set_bp(smp_dsp+0,wf,2.0+smp_p1*6.0);
+        wL=bq_proc_L(smp_dsp+0,sL)*(1.8+smp_p2); wR=bq_proc_R(smp_dsp+0,sR)*(1.8+smp_p2);
+        sL=sL*(1-smp_p3)+wL*smp_p3; sR=sR*(1-smp_p3)+wR*smp_p3;
+      )
+      : smp_fx == FX_TUNER ? (
+        t_in = abs(sL)>=abs(sR) ? sL : sR;
+        t_pos = smp_dsp[60]; smp_buf[t_pos]=t_in; t_pos=(t_pos+1)%2048; smp_dsp[60]=t_pos;
+        t_cnt = smp_dsp[64]+1;
+        t_cnt >= 1024 ? (
+          t_cnt=0; r0=0; ti=0;
+          loop(512, idxA=(t_pos-1-ti+2048)%2048; vA=smp_buf[idxA]; r0+=vA*vA; ti+=1;);
+          r0 > 0.0004 ? (
+            lag_min=max(20,floor(sr_hz/880)); lag_max=min(980,floor(sr_hz/55)); max_r=0; best_lag=0; tlag=lag_min;
+            loop(floor((lag_max-lag_min)/2),
+              sum_r=0; ti=0;
+              loop(256, idxA=(t_pos-1-ti*2+2048)%2048; idxB=(idxA-tlag+2048)%2048; sum_r+=smp_buf[idxA]*smp_buf[idxB]; ti+=1;);
+              sum_r>max_r ? ( max_r=sum_r; best_lag=tlag; ); tlag+=2;
+            );
+            best_lag > lag_min*2 ? (
+              half_lag=floor(best_lag*0.5+0.5); sum_h=0; ti=0;
+              loop(256, idxA=(t_pos-1-ti*2+2048)%2048; idxB=(idxA-half_lag+2048)%2048; sum_h+=smp_buf[idxA]*smp_buf[idxB]; ti+=1;);
+              sum_h > max_r*0.85 ? ( best_lag=half_lag; max_r=sum_h; );
+            );
+            best_lag > lag_min+2 ? (
+              f_max=-1; f_lag=best_lag; f_idx=3; tlag=best_lag-3;
+              loop(7,
+                sum_r=0; ti=0;
+                loop(256, idxA=(t_pos-1-ti*2+2048)%2048; idxB=(idxA-tlag+2048)%2048; sum_r+=smp_buf[idxA]*smp_buf[idxB]; ti+=1;);
+                smp_buf[3000+(tlag-(best_lag-3))]=sum_r;
+                sum_r>f_max ? ( f_max=sum_r; f_lag=tlag; f_idx=tlag-(best_lag-3); ); tlag+=1;
+              );
+              (f_idx>=1 && f_idx<=5) ? (
+                r_prev=smp_buf[3000+f_idx-1]; r_cur=smp_buf[3000+f_idx]; r_next=smp_buf[3000+f_idx+1];
+                denom=2*(2*r_cur-r_prev-r_next);
+                true_lag = denom>0.000001 ? (f_lag+(r_next-r_prev)/denom) : f_lag;
+              ) : ( true_lag=f_lag; );
+              det_f = sr_hz/max(true_lag,10);
+              (det_f>=55 && det_f<=880) ? (
+                midi_f=69+12*log(det_f/440)/0.69314718056; note_i=floor(midi_f+0.5); cents=(midi_f-note_i)*100;
+                smp_dsp[61]=smp_dsp[61]==0 ? det_f : (smp_dsp[61]*0.55+det_f*0.45);
+                smp_dsp[62]=note_i; smp_dsp[63]=smp_dsp[63]*0.55+cents*0.45; smp_dsp[65]=1;
+              );
+            );
+          ) : ( smp_dsp[65]=0; );
+        );
+        smp_dsp[64]=t_cnt; smp_p0>=0.5 ? ( sL=0; sR=0; );
+      )
+      : smp_fx == FX_BOOSTER ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR);
+        dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        g_bst=db2lin(smp_p0*20); sL=soft_tanh(dL*g_bst*0.75)*1.33; sR=soft_tanh(dR*g_bst*0.75)*1.33;
+      )
+      : smp_fx == FX_TS808 ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        drv=1.5+smp_p0*22.0; dL=soft_tanh(dL*drv); dR=soft_tanh(dR*drv);
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR); lvl=0.25+smp_p2*1.6;
+        sL=(sL*0.15+dL*0.85)*lvl; sR=(sR*0.15+dR*0.85)*lvl;
+      )
+      : smp_fx == FX_KLON ? (
+        cL=sL*(1.0-smp_p0*0.55); cR=sR*(1.0-smp_p0*0.55); dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR);
+        drv=1.2+smp_p0*18.0; dL=soft_tanh(dL*drv+0.08)-soft_tanh(0.08); dR=soft_tanh(dR*drv+0.08)-soft_tanh(0.08);
+        oL=bq_proc_L(smp_dsp+10,cL+dL*(0.4+smp_p0*0.9)); oR=bq_proc_R(smp_dsp+10,cR+dR*(0.4+smp_p0*0.9));
+        lvl=0.35+smp_p2*1.65; sL=oL*lvl; sR=oR*lvl;
+      )
+      : smp_fx == FX_BLUESDRV ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        drv1=1.4+smp_p0*12.0; dL=soft_tanh(dL*drv1); dR=soft_tanh(dR*drv1);
+        dL=soft_tanh(dL*(1.2+smp_p0*4.5)); dR=soft_tanh(dR*(1.2+smp_p0*4.5));
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR); lvl=0.25+smp_p2*1.55; sL=dL*lvl; sR=dR*lvl;
+      )
+      : smp_fx == FX_SUPEROD ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        drv=1.8+smp_p0*24.0; xL=dL*drv; xR=dR*drv;
+        dL=(xL>=0 ? soft_tanh(xL*1.2) : soft_tanh(xL*0.85)); dR=(xR>=0 ? soft_tanh(xR*1.2) : soft_tanh(xR*0.85));
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR); lvl=0.25+smp_p2*1.55; sL=dL*lvl; sR=dR*lvl;
+      )
+      : smp_fx == FX_DIST ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        drv=3.0+smp_p0*42.0; dL=clamp(soft_tanh(dL*drv)*1.15,-0.82,0.82); dR=clamp(soft_tanh(dR*drv)*1.15,-0.82,0.82);
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR); lvl=0.22+smp_p2*1.45; sL=dL*lvl; sR=dR*lvl;
+      )
+      : smp_fx == FX_RAT ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        drv=2.5+smp_p0*48.0;
+        dL=clamp(soft_tanh(dL*drv+0.04)-soft_tanh(0.04),-0.78,0.78); dR=clamp(soft_tanh(dR*drv+0.04)-soft_tanh(0.04),-0.78,0.78);
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR); lvl=0.24+smp_p2*1.50; sL=dL*lvl; sR=dR*lvl;
+      )
+      : smp_fx == FX_FUZZ ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR); bias=(smp_p1-0.5)*0.55; drv=4.0+smp_p0*50.0;
+        dL=soft_tanh(dL*drv+bias)-soft_tanh(bias); dR=soft_tanh(dR*drv+bias)-soft_tanh(bias);
+        dL=soft_tanh(dL*2.2); dR=soft_tanh(dR*2.2); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        lvl=0.20+smp_p3*1.40; sL=dL*lvl; sR=dR*lvl;
+      )
+      : smp_fx == FX_MUFF ? (
+        drv=4.0+smp_p0*55.0; dL=soft_tanh(sL*drv); dR=soft_tanh(sR*drv); dL=soft_tanh(dL*3.5); dR=soft_tanh(dR*3.5);
+        dL=bq_proc_L(smp_dsp+0,dL); dR=bq_proc_R(smp_dsp+0,dR); dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR); lvl=0.22+smp_p3*1.45; sL=dL*lvl; sR=dR*lvl;
+      )
+      : smp_fx == FX_73DRIVE ? (
+        // Neve 1073-style preamp with transformer emulation
+        // Parameters: p0=DRIVE, p1=TONE, p2=OUTPUT, p3=TRANSFORMER, p4=SOFT_CLIP, p5=INPUT_GAIN
+        // Biquads: 0=TR_HP(22), 10=TR_BODY_LP(110), 20=TR_HF_LP(13500), 30=DC_HP(18)
+        //          40=TONE_LP(850), 50=TONE_HP(850), 60=BRIGHT_LP(5200), 70=OUT_LP(18000)
+        
+        // Input gain
+        in_g73 = db2lin(smp_p5 * 36 - 18);  // -18 to +18 dB
+        xL = sL * in_g73; xR = sR * in_g73;
+        
+        // Transformer emulation chain
+        // HP at 22Hz
+        xL = bq_proc_L(smp_dsp+0, xL); xR = bq_proc_R(smp_dsp+0, xR);
+        // Body resonance at 110Hz
+        tr_bodyL = bq_proc_L(smp_dsp+10, xL); tr_bodyR = bq_proc_R(smp_dsp+10, xR);
+        tr_sigL = xL + tr_bodyL * 0.16; tr_sigR = xR + tr_bodyR * 0.16;
+        // HF rolloff at 13500Hz
+        tr_sigL = bq_proc_L(smp_dsp+20, tr_sigL); tr_sigR = bq_proc_R(smp_dsp+20, tr_sigR);
+        
+        // Transformer saturation drive
+        tr_drv = 1.0 + smp_p3 * 0.90;
+        tr_xL = tr_sigL * tr_drv; tr_xR = tr_sigR * tr_drv;
+        tr_xL >= 0 ? ( tr_colL = tr_xL / (1.0 + tr_xL * 0.85); ) : ( tr_colL = tr_xL / (1.0 - tr_xL * 1.20); );
+        tr_xR >= 0 ? ( tr_colR = tr_xR / (1.0 + tr_xR * 0.85); ) : ( tr_colR = tr_xR / (1.0 - tr_xR * 1.20); );
+        tr_colL = tr_colL / tr_drv; tr_colR = tr_colR / tr_drv;
+        // Even harmonic enhancement
+        tr_colL += 0.025 * smp_p3 * (tr_colL * tr_colL - 0.08);
+        tr_colR += 0.025 * smp_p3 * (tr_colR * tr_colR - 0.08);
+        // Mix transformed with dry
+        xL = xL * (1.0 - smp_p3) + tr_colL * smp_p3;
+        xR = xR * (1.0 - smp_p3) + tr_colR * smp_p3;
+        
+        // Preamp gain stage
+        pre_gain = db2lin((smp_p0 ^ 1.35) * 42.0);  // DRIVE^1.35 * 42dB
+        pre_xL = xL * pre_gain; pre_xR = xR * pre_gain;
+        // Asymmetric saturation (Neve-style)
+        pre_xL >= 0 ? ( pre_yL = pre_xL / (1.0 + pre_xL * 0.85); ) : ( pre_yL = pre_xL / (1.0 - pre_xL * 1.05); );
+        pre_xR >= 0 ? ( pre_yR = pre_xR / (1.0 + pre_xR * 0.85); ) : ( pre_yR = pre_xR / (1.0 - pre_xR * 1.05); );
+        // DC blocking
+        pre_yL = bq_proc_L(smp_dsp+30, pre_yL); pre_yR = bq_proc_R(smp_dsp+30, pre_yR);
+        
+        // Tone control (tilt EQ at 850Hz)
+        tone_low = bq_proc_L(smp_dsp+40, pre_yL); tone_high = bq_proc_L(smp_dsp+50, pre_yL);
+        tone_yL = tone_low * (1.20 - smp_p1 * 0.40) + tone_high * (0.35 + smp_p1 * 1.30);
+        tone_low = bq_proc_R(smp_dsp+40, pre_yR); tone_high = bq_proc_R(smp_dsp+50, pre_yR);
+        tone_yR = tone_low * (1.20 - smp_p1 * 0.40) + tone_high * (0.35 + smp_p1 * 1.30);
+        
+        // Bright switch (5.2kHz presence boost)
+        brightL = bq_proc_L(smp_dsp+60, tone_yL); brightR = bq_proc_R(smp_dsp+60, tone_yR);
+        tone_yL += (tone_yL - brightL) * 0.55;  // Fixed bright amount when engaged
+        tone_yR += (tone_yR - brightR) * 0.55;
+        
+        // Soft clip
+        smp_p4 > 0.0001 ? (
+          soft_drv = 1.0 + smp_p4 * 2.2;
+          sc_xL = tone_yL * soft_drv; sc_xR = tone_yR * soft_drv;
+          sc_xL >= 0 ? ( sc_yL = sc_xL / (1.0 + sc_xL * 0.70); ) : ( sc_yL = sc_xL / (1.0 - sc_xL * 0.95); );
+          sc_xR >= 0 ? ( sc_yR = sc_xR / (1.0 + sc_xR * 0.70); ) : ( sc_yR = sc_xR / (1.0 - sc_xR * 0.95); );
+          sc_yL = (sc_yL / soft_drv) * (1.0 + smp_p4 * 0.10);
+          sc_yR = (sc_yR / soft_drv) * (1.0 + smp_p4 * 0.10);
+          tone_yL = tone_yL * (1.0 - smp_p4) + sc_yL * smp_p4;
+          tone_yR = tone_yR * (1.0 - smp_p4) + sc_yR * smp_p4;
+          // DC block after soft clip
+          tone_yL = bq_proc_L(smp_dsp+30, tone_yL); tone_yR = bq_proc_R(smp_dsp+30, tone_yR);
+        );
+        
+        // Output gain and LP
+        out_gain = (smp_p2 ^ 2.0) * 3.2;
+        outL = tone_yL * out_gain; outR = tone_yR * out_gain;
+        outL = bq_proc_L(smp_dsp+70, outL); outR = bq_proc_R(smp_dsp+70, outR);
+        
+        sL = outL; sR = outR;
+      )
+      : smp_fx == FX_OCTAVER ? (
+        sub_in=bq_proc_L(smp_dsp+0,(sL+sR)*0.5); prev=smp_dsp[60]; ff=smp_dsp[61]; sub_lp=smp_dsp[62]; env=smp_dsp[63];
+        (prev<=0 && sub_in>0) ? ( ff=-ff; ); ff==0 ? ff=1; smp_dsp[60]=sub_in; smp_dsp[61]=ff;
+        det=abs(sub_in); env=det>env ? (0.98*env+0.02*det) : (0.999*env+0.001*det); smp_dsp[63]=env;
+        sub_lp=sub_lp*0.96+(ff*env*1.8)*0.04; smp_dsp[62]=sub_lp;
+        upL=abs(sL)-smp_dsp[64]; smp_dsp[64]=smp_dsp[64]*0.995+abs(sL)*0.005;
+        upR=abs(sR)-smp_dsp[65]; smp_dsp[65]=smp_dsp[65]*0.995+abs(sR)*0.005;
+        sL=bq_proc_L(smp_dsp+10,sub_lp*smp_p0*1.4+upL*smp_p1*1.2+sL*smp_p2);
+        sR=bq_proc_R(smp_dsp+10,sub_lp*smp_p0*1.4+upR*smp_p1*1.2+sR*smp_p2);
+      )
+      : (smp_fx>=FX_AMP_FENDER && smp_fx<=FX_AMP_JC120) ? (
+        dL=bq_proc_L(smp_dsp+0,sL); dR=bq_proc_R(smp_dsp+0,sR);
+        g_mul = smp_fx==FX_AMP_JC120 ? (1.0+smp_p0*2.5) : smp_fx==FX_AMP_FENDER ? (1.4+smp_p0*10.0)
+              : smp_fx==FX_AMP_BASSMAN ? (1.6+smp_p0*13.0) : smp_fx==FX_AMP_TWEED ? (1.8+smp_p0*16.0)
+              : smp_fx==FX_AMP_VOX ? (1.6+smp_p0*14.0) : smp_fx==FX_AMP_PLEXI ? (2.0+smp_p0*22.0)
+              : smp_fx==FX_AMP_ORANGE ? (2.2+smp_p0*24.0) : smp_fx==FX_AMP_JCM800 ? (2.4+smp_p0*28.0) : (3.2+smp_p0*48.0);
+        dL=soft_tanh(dL*g_mul); dR=soft_tanh(dR*g_mul);
+        dL=bq_proc_L(smp_dsp+10,dL); dR=bq_proc_R(smp_dsp+10,dR);
+        dL=bq_proc_L(smp_dsp+20,dL); dR=bq_proc_R(smp_dsp+20,dR);
+        dL=bq_proc_L(smp_dsp+30,dL); dR=bq_proc_R(smp_dsp+30,dR);
+        pwr=(smp_fx==FX_AMP_JC120 ? 1.0 : (1.1+smp_p5*2.4));
+        dL=soft_tanh(dL*pwr); dR=soft_tanh(dR*pwr); lvl=0.25+smp_p5*1.35; sL=dL*lvl; sR=dR*lvl;
+      )
+      : (smp_fx>=FX_CAB_112BF && smp_fx<=FX_CAB_412V30) ? (
+        cL=bq_proc_L(smp_dsp+0,sL); cR=bq_proc_R(smp_dsp+0,sR);
+        cL=bq_proc_L(smp_dsp+10,cL); cR=bq_proc_R(smp_dsp+10,cR);
+        cL=bq_proc_L(smp_dsp+20,cL); cR=bq_proc_R(smp_dsp+20,cR);
+        cL=bq_proc_L(smp_dsp+30,cL); cR=bq_proc_R(smp_dsp+30,cR);
+        cL=bq_proc_L(smp_dsp+40,cL); cR=bq_proc_R(smp_dsp+40,cR);
+        lvl=0.35+smp_p3*1.30; sL=cL*lvl; sR=cR*lvl;
+      )
+      : smp_fx == FX_EQ5 ? (
+        eL=bq_proc_L(smp_dsp+0,sL); eR=bq_proc_R(smp_dsp+0,sR); eL=bq_proc_L(smp_dsp+10,eL); eR=bq_proc_R(smp_dsp+10,eR);
+        eL=bq_proc_L(smp_dsp+20,eL); eR=bq_proc_R(smp_dsp+20,eR); eL=bq_proc_L(smp_dsp+30,eL); eR=bq_proc_R(smp_dsp+30,eR);
+        eL=bq_proc_L(smp_dsp+40,eL); eR=bq_proc_R(smp_dsp+40,eR); lvl=db2lin((smp_p5-0.5)*24); sL=eL*lvl; sR=eR*lvl;
+      )
+      : smp_fx == FX_PARAEQ ? (
+        eL=bq_proc_L(smp_dsp+0,sL); eR=bq_proc_R(smp_dsp+0,sR); eL=bq_proc_L(smp_dsp+10,eL); eR=bq_proc_R(smp_dsp+10,eR);
+        eL=bq_proc_L(smp_dsp+20,eL); eR=bq_proc_R(smp_dsp+20,eR); eL=bq_proc_L(smp_dsp+30,eL); eR=bq_proc_R(smp_dsp+30,eR);
+        eL=bq_proc_L(smp_dsp+40,eL); eR=bq_proc_R(smp_dsp+40,eR); eL=bq_proc_L(smp_dsp+50,eL); eR=bq_proc_R(smp_dsp+50,eR);
+        lvl=db2lin((smp_p5-0.5)*24); sL=eL*lvl; sR=eR*lvl;
+      )
+      : smp_fx == FX_CHORUS ? (
+        wpos=smp_dsp[60]; phase=smp_dsp[61]; blen=8192;
+        smp_buf[wpos]=sL; smp_buf[blen+wpos]=sR;
+        rate=0.12+smp_p0*5.0; phase+=2*$pi*rate/sr_hz; phase>=2*$pi ? phase-=2*$pi;
+        d1=(0.006+0.009*smp_p1*(0.5+0.5*sin(phase)))*sr_hz; d2=(0.006+0.009*smp_p1*(0.5+0.5*cos(phase)))*sr_hz;
+        smp_i1=floor(d1); f1=d1-smp_i1; rA=(wpos-smp_i1+blen)%blen; rdB=(rA-1+blen)%blen; wL=smp_buf[rA]*(1-f1)+smp_buf[rdB]*f1;
+        smp_i2=floor(d2); f2=d2-smp_i2; rA=(wpos-smp_i2+blen)%blen; rdB=(rA-1+blen)%blen; wR=smp_buf[blen+rA]*(1-f2)+smp_buf[blen+rdB]*f2;
+        wL=bq_proc_L(smp_dsp+0,wL); wR=bq_proc_R(smp_dsp+0,wR);
+        dry_g=1.0-max(0,(smp_p3-0.5)*2.0); wet_g=min(1.0,smp_p3*1.6); wet_g=wet_g<0.05?0.05:wet_g;
+        sL=sL*dry_g+wL*wet_g; sR=sR*dry_g+wR*wet_g;
+        smp_dsp[60]=(wpos+1)%blen; smp_dsp[61]=phase;
+      )
+      : smp_fx == FX_FLANGER ? (
+        wpos=smp_dsp[60]; phase=smp_dsp[61]; blen=4096;
+        rate=0.08+smp_p0*3.2; phase+=2*$pi*rate/sr_hz; phase>=2*$pi ? phase-=2*$pi;
+        lfo=0.5+0.5*sin(phase); dly=(0.0004+(0.0070*smp_p1)*(lfo*lfo))*sr_hz;
+        smp_i1=floor(dly); f1=dly-smp_i1; rA=(wpos-smp_i1+blen)%blen; rdB=(rA-1+blen)%blen;
+        wL=smp_buf[rA]*(1-f1)+smp_buf[rdB]*f1; wR=smp_buf[blen+rA]*(1-f1)+smp_buf[blen+rdB]*f1;
+        fb=(smp_p2-0.5)*1.75; smp_buf[wpos]=soft_tanh(sL+wL*fb); smp_buf[blen+wpos]=soft_tanh(sR+wR*fb);
+        sL=sL*(1.0-smp_p3*0.45)+wL*(smp_p3*0.85); sR=sR*(1.0-smp_p3*0.45)+wR*(smp_p3*0.85);
+        smp_dsp[60]=(wpos+1)%blen; smp_dsp[61]=phase;
+      )
+      : smp_fx == FX_PHASER ? (
+        phase=smp_dsp[60]; rate=0.08+smp_p0*4.5; phase+=2*$pi*rate/sr_hz; phase>=2*$pi ? phase-=2*$pi; smp_dsp[60]=phase;
+        lfo=0.5+0.5*sin(phase); pf=160*exp((lfo*smp_p1)*log(3600/160));
+        t=tan($pi*clamp(pf,40,sr_hz*0.4)/sr_hz); ap_c=(1-t)/(1+t); fb=smp_p2*0.85;
+        xL=sL+smp_dsp[61]*fb; xR=sR+smp_dsp[62]*fb; smp_k=0;
+        loop(6,
+          yL=-ap_c*xL+smp_dsp[70+smp_k]; smp_dsp[70+smp_k]=xL+ap_c*yL; xL=yL;
+          yR=-ap_c*xR+smp_dsp[80+smp_k]; smp_dsp[80+smp_k]=xR+ap_c*yR; xR=yR; smp_k+=1;
+        );
+        smp_dsp[61]=soft_tanh(xL); smp_dsp[62]=soft_tanh(xR);
+        sL=sL*(1.0-smp_p3*0.5)+xL*(smp_p3*0.5); sR=sR*(1.0-smp_p3*0.5)+xR*(smp_p3*0.5);
+      )
+      : smp_fx == FX_TREMOLO ? (
+        phase=smp_dsp[60]; rate=0.6+smp_p0*13.0; phase+=2*$pi*rate/sr_hz; phase>=2*$pi ? phase-=2*$pi; smp_dsp[60]=phase;
+        lfoL=sin(phase); lfoR=sin(phase+smp_p3*$pi); shp=1+smp_p2*4.5;
+        lfoL=0.5+0.5*soft_tanh(lfoL*shp); lfoR=0.5+0.5*soft_tanh(lfoR*shp);
+        sL*=(1-smp_p1)+smp_p1*lfoL; sR*=(1-smp_p1)+smp_p1*lfoR;
+      )
+      : smp_fx == FX_ROTARY ? (
+        wpos=smp_dsp[60]; ph_h=smp_dsp[61]; ph_d=smp_dsp[62]; blen=4096;
+        drv=1.0+smp_p3*3.5; in_rotL=soft_tanh(sL*drv)/min(drv,2.0); in_rotR=soft_tanh(sR*drv)/min(drv,2.0);
+        loL=bq_proc_L(smp_dsp+0,in_rotL); loR=bq_proc_R(smp_dsp+0,in_rotR);
+        hiL=bq_proc_L(smp_dsp+10,in_rotL); hiR=bq_proc_R(smp_dsp+10,in_rotR);
+        smp_buf[wpos]=(hiL+hiR)*0.5; smp_buf[blen+wpos]=(loL+loR)*0.5;
+        r_horn=0.7+smp_p0*7.2; r_drum=r_horn*0.82;
+        ph_h+=2*$pi*r_horn/sr_hz; ph_h>=2*$pi ? ph_h-=2*$pi; ph_d+=2*$pi*r_drum/sr_hz; ph_d>=2*$pi ? ph_d-=2*$pi;
+        smp_dsp[61]=ph_h; smp_dsp[62]=ph_d;
+        dhL=(0.004+0.0035*smp_p1*sin(ph_h))*sr_hz; dhR=(0.004+0.0035*smp_p1*cos(ph_h))*sr_hz;
+        ddL=(0.003+0.0020*smp_p1*sin(ph_d))*sr_hz; ddR=(0.003+0.0020*smp_p1*cos(ph_d))*sr_hz;
+        i1=floor(dhL); f1=dhL-i1; rA=(wpos-i1+blen)%blen; rdB=(rA-1+blen)%blen; hL=smp_buf[rA]*(1-f1)+smp_buf[rdB]*f1;
+        i2=floor(dhR); f2=dhR-i2; rA=(wpos-i2+blen)%blen; rdB=(rA-1+blen)%blen; hR=smp_buf[rA]*(1-f2)+smp_buf[rdB]*f2;
+        i1=floor(ddL); f1=ddL-i1; rA=(wpos-i1+blen)%blen; rdB=(rA-1+blen)%blen; lL=smp_buf[blen+rA]*(1-f1)+smp_buf[blen+rdB]*f1;
+        i2=floor(ddR); f2=ddR-i2; rA=(wpos-i2+blen)%blen; rdB=(rA-1+blen)%blen; lR=smp_buf[blen+rA]*(1-f2)+smp_buf[blen+rdB]*f2;
+        am_hL=0.65+0.35*smp_p1*sin(ph_h); am_hR=0.65-0.35*smp_p1*sin(ph_h);
+        am_dL=0.72+0.28*smp_p1*cos(ph_d); am_dR=0.72-0.28*smp_p1*cos(ph_d);
+        rotL=hL*am_hL*(0.4+smp_p2*1.1)+lL*am_dL*(1.2-smp_p2*0.6);
+        rotR=hR*am_hR*(0.4+smp_p2*1.1)+lR*am_dR*(1.2-smp_p2*0.6);
+        sL=sL*(1-smp_p4)+rotL*smp_p4; sR=sR*(1-smp_p4)+rotR*smp_p4; smp_dsp[60]=(wpos+1)%blen;
+      )
+      : (smp_fx==FX_DELAY || smp_fx==FX_ANALOG_DLY) ? (
+        wpos=smp_dsp[60]; phase=smp_dsp[61]; blen=65536;
+        phase+=2*$pi*(smp_fx==FX_ANALOG_DLY?1.1:0.75)/sr_hz; phase>=2*$pi ? phase-=2*$pi; smp_dsp[61]=phase;
+        mod_s=sin(phase)*smp_p3*(smp_fx==FX_ANALOG_DLY?0.0032:0.0018)*sr_hz;
+        dly_t=smp_fx==FX_ANALOG_DLY ? (0.025+smp_p0*0.625) : (0.04+smp_p0*1.16);
+        dly_L=clamp(dly_t*sr_hz+mod_s,10,blen-4); dly_R=clamp(dly_t*(1.0-smp_p4*0.28)*sr_hz-mod_s,10,blen-4);
+        iL=floor(dly_L); fL=dly_L-iL; rA=(wpos-iL+blen)%blen; rdB=(rA-1+blen)%blen; tL=smp_buf[rA]*(1-fL)+smp_buf[rdB]*fL;
+        iR=floor(dly_R); fR=dly_R-iR; rA=(wpos-iR+blen)%blen; rdB=(rA-1+blen)%blen; tR=smp_buf[blen+rA]*(1-fR)+smp_buf[blen+rdB]*fR;
+        tL=bq_proc_L(smp_dsp+0,tL); tR=bq_proc_R(smp_dsp+0,tR);
+        smp_fx==FX_ANALOG_DLY ? ( tL=bq_proc_L(smp_dsp+10,soft_tanh(tL*1.25)*0.85); tR=bq_proc_R(smp_dsp+10,soft_tanh(tR*1.25)*0.85); );
+        fb=smp_p1*0.90; fbL=tL*(1-smp_p4*0.65)+tR*(smp_p4*0.65); fbR=tR*(1-smp_p4*0.65)+tL*(smp_p4*0.65);
+        smp_buf[wpos]=soft_tanh(sL+fbL*fb); smp_buf[blen+wpos]=soft_tanh(sR+fbR*fb); smp_dsp[60]=(wpos+1)%blen;
+        dry_g=1.0-max(0,(smp_p5-0.5)*1.6); wet_g=smp_p5*1.15;
+        sL=sL*dry_g+tL*wet_g; sR=sR*dry_g+tR*wet_g;
+      )
+      : smp_fx == FX_TAPE_ECHO ? (
+        wpos=smp_dsp[60]; ph_w=smp_dsp[61]; ph_f=smp_dsp[62]; blen=65536;
+        ph_w+=2*$pi*0.55/sr_hz; ph_w>=2*$pi ? ph_w-=2*$pi; ph_f+=2*$pi*4.30/sr_hz; ph_f>=2*$pi ? ph_f-=2*$pi;
+        smp_dsp[61]=ph_w; smp_dsp[62]=ph_f;
+        wf=(sin(ph_w)*0.7+sin(ph_f)*0.3)*smp_p2*0.0045*sr_hz; dly_t=0.05+smp_p0*0.85;
+        dly_L=clamp(dly_t*sr_hz+wf,10,blen-4); dly_R=clamp(dly_t*0.96*sr_hz-wf*0.7,10,blen-4);
+        iL=floor(dly_L); fL=dly_L-iL; rA=(wpos-iL+blen)%blen; rdB=(rA-1+blen)%blen; tL=smp_buf[rA]*(1-fL)+smp_buf[rdB]*fL;
+        iR=floor(dly_R); fR=dly_R-iR; rA=(wpos-iR+blen)%blen; rdB=(rA-1+blen)%blen; tR=smp_buf[blen+rA]*(1-fR)+smp_buf[blen+rdB]*fR;
+        tL=bq_proc_L(smp_dsp+0,tL); tR=bq_proc_R(smp_dsp+0,tR); tL=bq_proc_L(smp_dsp+10,tL); tR=bq_proc_R(smp_dsp+10,tR);
+        sat_d=1.0+smp_p4*1.8; tL=soft_tanh(tL*sat_d)/min(sat_d,1.8); tR=soft_tanh(tR*sat_d)/min(sat_d,1.8);
+        fb=smp_p1*0.92; smp_buf[wpos]=soft_tanh(sL+tL*fb); smp_buf[blen+wpos]=soft_tanh(sR+tR*fb); smp_dsp[60]=(wpos+1)%blen;
+        dry_g=1.0-max(0,(smp_p5-0.5)*1.6); wet_g=smp_p5*1.2; sL=sL*dry_g+tL*wet_g; sR=sR*dry_g+tR*wet_g;
+      )
+      : smp_fx == FX_SPACE_ECHO ? (
+        wpos=smp_dsp[60]; ph_w=smp_dsp[61]; ph_f=smp_dsp[62]; blen=65536;
+        ph_w+=2*$pi*0.62/sr_hz; ph_w>=2*$pi ? ph_w-=2*$pi; ph_f+=2*$pi*3.80/sr_hz; ph_f>=2*$pi ? ph_f-=2*$pi;
+        smp_dsp[61]=ph_w; smp_dsp[62]=ph_f;
+        wf=(sin(ph_w)*0.7+sin(ph_f)*0.3)*smp_p3*0.0038*sr_hz; dly_t=0.06+smp_p0*0.74;
+        h3=clamp(dly_t*sr_hz+wf,10,blen-4); h2=clamp(dly_t*0.666*sr_hz-wf*0.5,10,blen-4); h1=clamp(dly_t*0.333*sr_hz+wf*0.3,10,blen-4);
+        i1=floor(h1); f1=h1-i1; rA=(wpos-i1+blen)%blen; rdB=(rA-1+blen)%blen;
+        tap1L=smp_buf[rA]*(1-f1)+smp_buf[rdB]*f1; tap1R=smp_buf[blen+rA]*(1-f1)+smp_buf[blen+rdB]*f1;
+        i2=floor(h2); f2=h2-i2; rA=(wpos-i2+blen)%blen; rdB=(rA-1+blen)%blen;
+        tap2L=smp_buf[rA]*(1-f2)+smp_buf[rdB]*f2; tap2R=smp_buf[blen+rA]*(1-f2)+smp_buf[blen+rdB]*f2;
+        i3=floor(h3); f3=h3-i3; rA=(wpos-i3+blen)%blen; rdB=(rA-1+blen)%blen;
+        tap3L=smp_buf[rA]*(1-f3)+smp_buf[rdB]*f3; tap3R=smp_buf[blen+rA]*(1-f3)+smp_buf[blen+rdB]*f3;
+        w_h2=clamp(smp_p2*2.0,0,1); w_h1=clamp((smp_p2-0.45)*2.0,0,1);
+        eL=tap3L+tap2L*w_h2*0.80+tap1L*w_h1*0.65; eR=tap3R+tap1R*w_h1*0.80+tap2R*w_h2*0.65;
+        eL=bq_proc_L(smp_dsp+0,eL); eR=bq_proc_R(smp_dsp+0,eR); eL=bq_proc_L(smp_dsp+10,eL); eR=bq_proc_R(smp_dsp+10,eR);
+        fb=smp_p1*0.88; smp_buf[wpos]=soft_tanh(sL+tap3L*fb+tap2L*w_h2*fb*0.25); smp_buf[blen+wpos]=soft_tanh(sR+tap3R*fb+tap2R*w_h2*fb*0.25);
+        smp_dsp[60]=(wpos+1)%blen;
+        sp_in=bq_proc_L(smp_dsp+20,(sL+sR)*0.5+(eL+eR)*0.3); sp_acc=0; smp_c=0;
+        loop(4,
+          c_lenL=smp_c==0?743:smp_c==1?881:smp_c==2?1019:1153; posL=smp_dsp[90+smp_c]; bL=132000+smp_c*1500;
+          oL=smp_buf[bL+posL]; fL=smp_dsp[94+smp_c]; fL=oL*0.65+fL*0.35; smp_dsp[94+smp_c]=fL;
+          smp_buf[bL+posL]=soft_tanh(sp_in+fL*0.84); smp_dsp[90+smp_c]=(posL+1)%c_lenL; sp_acc+=oL; smp_c+=1;
+        );
+        sp_out=sp_acc*0.55; dry_g=1.0-max(0,(smp_p5-0.5)*1.5); wet_g=smp_p5*1.15;
+        sL=sL*dry_g+(eL*0.85+sp_out*smp_p4*0.85)*wet_g; sR=sR*dry_g+(eR*0.85+sp_out*smp_p4*0.85)*wet_g;
+      )
+      : (smp_fx>=FX_REV_HALL && smp_fx<=FX_REV_SHIMMER) ? (
+        pd_w=smp_dsp[60]; pd_len=clamp(floor((0.002+smp_p1*0.12)*sr_hz),1,16000);
+        mono_in=(abs(sR)<0.000001 && abs(sL)>0.0001)?sL:((sL+sR)*0.5);
+        mono_in=bq_proc_L(smp_dsp+10,mono_in); smp_buf[pd_w]=mono_in;
+        pd_r=(pd_w-pd_len+16384)%16384; in_rev=smp_buf[pd_r]; smp_dsp[60]=(pd_w+1)%16384;
+        smp_fx==FX_REV_SHIMMER ? ( shim_raw=bq_proc_L(smp_dsp+20,abs(smp_dsp[61])*1.6); in_rev+=soft_tanh(shim_raw)*smp_p4*0.55; )
+        : smp_fx==FX_REV_SPRING ? ( in_rev=soft_tanh(in_rev*(1.1+smp_p4*1.3))*0.85; );
+        room=0.74+smp_p0*0.242; damp=0.08+smp_p2*0.72; sr_scale=sr_hz/44100; accL=0; accR=0; smp_c=0;
+        loop(8,
+          c_base=smp_c==0?1116:smp_c==1?1188:smp_c==2?1277:smp_c==3?1356:smp_c==4?1422:smp_c==5?1491:smp_c==6?1557:1617;
+          smp_fx==FX_REV_PLATE ? (c_base=floor(c_base*0.82);); smp_fx==FX_REV_SPRING ? (c_base=floor(c_base*0.68););
+          c_lenL=clamp(floor(c_base*sr_scale),80,3900); c_lenR=clamp(c_lenL+23,80,3900);
+          posL=smp_dsp[100+smp_c]; posR=smp_dsp[110+smp_c]; bL=20000+smp_c*4000; bR=52000+smp_c*4000;
+          oL=smp_buf[bL+posL]; oR=smp_buf[bR+posR]; fL=smp_dsp[120+smp_c]; fR=smp_dsp[130+smp_c];
+          fL=oL*(1-damp)+fL*damp; fR=oR*(1-damp)+fR*damp; smp_dsp[120+smp_c]=fL; smp_dsp[130+smp_c]=fR;
+          smp_buf[bL+posL]=soft_tanh((in_rev+fL*room)*0.5)*2.0; smp_buf[bR+posR]=soft_tanh((in_rev+fR*room)*0.5)*2.0;
+          smp_dsp[100+smp_c]=(posL+1)%c_lenL; smp_dsp[110+smp_c]=(posR+1)%c_lenR; accL+=oL; accR+=oR; smp_c+=1;
+        );
+        accL*=0.15; accR*=0.15; smp_a=0;
+        // Unity-gain Schroeder allpasses (0dB flat at all frequencies!)
+        loop(4,
+          a_base=smp_a==0?556:smp_a==1?441:smp_a==2?341:225;
+          a_lenL=clamp(floor(a_base*sr_scale),40,1900); a_lenR=clamp(a_lenL+23,40,1900);
+          ap_pL=smp_dsp[140+smp_a]; ap_pR=smp_dsp[145+smp_a]; abL=84000+smp_a*2000; abR=92000+smp_a*2000;
+          boL=smp_buf[abL+ap_pL]; boR=smp_buf[abR+ap_pR];
+          vL=accL-0.5*boL; smp_buf[abL+ap_pL]=vL; accL=boL+0.5*vL;
+          vR=accR-0.5*boR; smp_buf[abR+ap_pR]=vR; accR=boR+0.5*vR;
+          smp_dsp[140+smp_a]=(ap_pL+1)%a_lenL; smp_dsp[145+smp_a]=(ap_pR+1)%a_lenR; smp_a+=1;
+        );
+        smp_dsp[61]=clamp((accL+accR)*0.5,-1.5,1.5);
+        accL=bq_proc_L(smp_dsp+0,accL); accR=bq_proc_R(smp_dsp+0,accR);
+        wetL=soft_tanh(accL*1.8)*1.15; wetR=soft_tanh(accR*1.8)*1.15;
+        dry_g=1.0-max(0,(smp_p5-0.5)*1.5); wet_g=smp_p5*1.25;
+        sL=sL*dry_g+wetL*wet_g; sR=sR*dry_g+wetR*wet_g;
+      );
+      sL=clamp(sL,-4,4); sR=clamp(sR,-4,4);
+    );
+);
+
+function clear_all_slots() local(s) ( s=0; loop(NUM_SLOTS, set_slot_fx(s, FX_EMPTY); s+=1;); );
+
+function set_slot_byp(s, byp) local(cfg) (
+  cfg = SLOT_CFG_BASE + s * SLOT_CFG_STRIDE;
+  cfg[1] = byp;
+);
+
+function set_slot_p3(s, p0, p1, p2) local(cfg) (
+  cfg = SLOT_CFG_BASE + s * SLOT_CFG_STRIDE;
+  cfg[2] = p0; cfg[3] = p1; cfg[4] = p2;
+);
+
+function setup_bank_chain(s0,b0, s1,b1, s2,b2, s3,b3, s4,b4, s5,b5, s6,b6, s7,b7, s8,b8, s9,b9,
+                          a0,ba0, a1,ba1, a2,ba2, a3,ba3, p0,bp0, p1,bp1, p2,bp2, p3,bp3) (
+  clear_all_slots();
+  set_slot_fx(0,s0); set_slot_byp(0,b0);
+  set_slot_fx(1,s1); set_slot_byp(1,b1);
+  set_slot_fx(2,s2); set_slot_byp(2,b2);
+  set_slot_fx(3,s3); set_slot_byp(3,b3);
+  set_slot_fx(4,s4); set_slot_byp(4,b4);
+  set_slot_fx(5,s5); set_slot_byp(5,b5);
+  set_slot_fx(6,s6); set_slot_byp(6,b6);
+  set_slot_fx(7,s7); set_slot_byp(7,b7);
+  set_slot_fx(8,s8); set_slot_byp(8,b8);
+  set_slot_fx(9,s9); set_slot_byp(9,b9);
+  set_slot_fx(10,a0); set_slot_byp(10,ba0);
+  set_slot_fx(11,a1); set_slot_byp(11,ba1);
+  set_slot_fx(12,a2); set_slot_byp(12,ba2);
+  set_slot_fx(13,a3); set_slot_byp(13,ba3);
+  set_slot_fx(14,p0); set_slot_byp(14,bp0);
+  set_slot_fx(15,p1); set_slot_byp(15,bp1);
+  set_slot_fx(16,p2); set_slot_byp(16,bp2);
+  set_slot_fx(17,p3); set_slot_byp(17,bp3);
+);
+
+function set_route_cfg(aL, aP, bL, bP, bl, sp, ph, dk, lc) local(rb) (
+  rb = ROUTE_BASE;
+  rb[0]=aL; rb[1]=aP; rb[2]=bL; rb[3]=bP; rb[4]=bl; rb[5]=sp; rb[6]=ph; rb[7]=dk; rb[8]=lc;
+  memset(ROUTE_DSP_BASE,0,64);
+);
+
+function load_default_chain() (
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,1, FX_COMP,1, FX_AUTOWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,1, FX_KLON,1, FX_TS808,0, FX_AMP_VOX,0, FX_CAB_412V30,0,
+    FX_ANALOG_DLY,1, FX_TAPE_ECHO,1, FX_REV_PLATE,0, FX_PARAEQ,1,
+    FX_DELAY,1, FX_SPACE_ECHO,1, FX_REV_HALL,1, FX_PARAEQ,1
+  );
+  set_slot_p3(7, 0.48, 0.56, 0.50);
+  set_route_cfg(0.535, 0.5, 0.80, 0.5, 0.58, 0.75, 0.0, 0.35, 0.0);
+);
+
+function load_preset(idx) local(cfg, u, ubase, s, rb) (
+  cur_preset = clamp(idx, 0, 9);
+  clear_all_slots();
+  u = cur_preset;
+  ubase = USER_PRESET_BASE + u * PRESET_STRIDE;
+  ubase[199] == 1 ? (
+    s = 0;
+    loop(NUM_SLOTS,
+      cfg = SLOT_CFG_BASE + s * SLOT_CFG_STRIDE;
+      cfg[0] = ubase[s*8]; cfg[1] = ubase[s*8+1]; cfg[2] = ubase[s*8+2]; cfg[3] = ubase[s*8+3];
+      cfg[4] = ubase[s*8+4]; cfg[5] = ubase[s*8+5]; cfg[6] = ubase[s*8+6]; cfg[7] = ubase[s*8+7];
+      clear_slot_dsp(s);
+      s += 1;
+    );
+    rb = ROUTE_BASE;
+    rb[0]=ubase[190]; rb[1]=ubase[191]; rb[2]=ubase[192]; rb[3]=ubase[193]; rb[4]=ubase[194];
+    rb[5]=ubase[195]; rb[6]=ubase[196]; rb[7]=ubase[197]; rb[8]=ubase[198];
+    in_gain_norm = ubase[150];
+    out_gain_norm = ubase[151];
+  ) : (
+    in_gain_norm = 0.5;
+    out_gain_norm = 0.5;
+  );
+  sel_slot = 0;
+  memset(ROUTE_DSP_BASE,0,64);
+);
+
+function save_user_preset(u_idx) local(u, ubase, s, cfg, rb) (
+  u=clamp(u_idx,0,9); ubase=USER_PRESET_BASE+u*PRESET_STRIDE; s=0;
+  loop(NUM_SLOTS,
+    cfg=SLOT_CFG_BASE+s*SLOT_CFG_STRIDE;
+    ubase[s*8]=cfg[0]; ubase[s*8+1]=cfg[1]; ubase[s*8+2]=cfg[2]; ubase[s*8+3]=cfg[3];
+    ubase[s*8+4]=cfg[4]; ubase[s*8+5]=cfg[5]; ubase[s*8+6]=cfg[6]; ubase[s*8+7]=cfg[7]; s+=1;
+  );
+  rb=ROUTE_BASE;
+  ubase[190]=rb[0]; ubase[191]=rb[1]; ubase[192]=rb[2]; ubase[193]=rb[3]; ubase[194]=rb[4];
+  ubase[195]=rb[5]; ubase[196]=rb[6]; ubase[197]=rb[7]; ubase[198]=rb[8];
+  ubase[150]=in_gain_norm; ubase[151]=out_gain_norm;
+  ubase[199]=1; cur_preset=u;
+);
+
+function get_preset_raw_name(idx, out_str) local(u, ubase, nlen, ni, ch) (
+  u=clamp(idx,0,9); ubase=USER_PRESET_BASE+u*PRESET_STRIDE;
+  nlen=clamp(floor(ubase[160]), 0, 28);
+  nlen > 0 ? (
+    strcpy(out_str, "");
+    ni=0; loop(nlen,
+      ch=floor(ubase[161+ni]);
+      (ch>=32 && ch<=126) ? str_setchar(out_str, ni, ch) : str_setchar(out_str, ni, 32);
+      ni+=1;
+    );
+  ) : (
+    sprintf(out_str, "USER BANK %d", u+1);
+  );
+);
+
+function get_preset_name(idx, out_str) local(u) (
+  u=clamp(idx,0,9);
+  get_preset_raw_name(u, #tmp_raw_name);
+  sprintf(out_str, "%02d: %s", u+1, #tmp_raw_name);
+);
+
+function set_preset_name(idx, in_str) local(u, ubase, nlen, ni) (
+  u=clamp(idx,0,9); ubase=USER_PRESET_BASE+u*PRESET_STRIDE;
+  nlen=clamp(strlen(in_str), 0, 28);
+  ubase[160]=nlen;
+  ni=0; loop(28,
+    ubase[161+ni] = ni<nlen ? str_getchar(in_str, ni) : 0;
+    ni+=1;
+  );
+);
+
+function init_factory_banks() (
+  // Bank 1: VOX AC30 CHIME V30 (Reference Chain)
+  load_default_chain();
+  save_user_preset(0);
+  set_preset_name(0, "VOX AC30 CHIME V30");
+
+  // Bank 2: FENDER DELUXE DREAM
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,1, FX_COMP,0, FX_AUTOWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,1, FX_KLON,1, FX_BLUESDRV,0, FX_AMP_FENDER,0, FX_CAB_112BF,0,
+    FX_CHORUS,0, FX_TREMOLO,0, FX_REV_SPRING,0, FX_PARAEQ,1,
+    FX_ANALOG_DLY,0, FX_SPACE_ECHO,1, FX_REV_HALL,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.74, 0.5, 0.78, 0.5, 0.45, 0.70, 0.0, 0.30, 0.0);
+  save_user_preset(1);
+  set_preset_name(1, "FENDER DELUXE DREAM");
+
+  // Bank 3: BASSMAN 4X10 BLUES
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,1, FX_COMP,0, FX_CRYWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,0, FX_BLUESDRV,1, FX_TS808,0, FX_AMP_BASSMAN,0, FX_CAB_410TW,0,
+    FX_TREMOLO,1, FX_TAPE_ECHO,0, FX_REV_SPRING,0, FX_EQ5,1,
+    FX_ANALOG_DLY,0, FX_ROTARY,1, FX_REV_PLATE,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.78, 0.5, 0.74, 0.5, 0.42, 0.62, 0.0, 0.38, 1.0);
+  save_user_preset(2);
+  set_preset_name(2, "BASSMAN 4X10 BLUES");
+
+  // Bank 4: TWEED 5E3 VINTAGE
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,1, FX_COMP,1, FX_CRYWAH,1, FX_OCTAVER,1,
+    FX_73DRIVE,0, FX_KLON,1, FX_FUZZ,1, FX_AMP_TWEED,0, FX_CAB_212AC,0,
+    FX_ROTARY,0, FX_TAPE_ECHO,0, FX_REV_PLATE,0, FX_PARAEQ,1,
+    FX_ANALOG_DLY,1, FX_SPACE_ECHO,0, FX_REV_SPRING,0, FX_PARAEQ,1
+  );
+  set_route_cfg(0.78, 0.5, 0.72, 0.5, 0.40, 0.65, 0.0, 0.35, 1.0);
+  save_user_preset(3);
+  set_preset_name(3, "TWEED 5E3 VINTAGE");
+
+  // Bank 5: PLEXI CLASSIC ROCK
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,0, FX_COMP,1, FX_CRYWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,1, FX_KLON,0, FX_SUPEROD,1, FX_AMP_PLEXI,0, FX_CAB_412GB,0,
+    FX_PHASER,0, FX_ANALOG_DLY,1, FX_REV_PLATE,0, FX_EQ5,1,
+    FX_DELAY,0, FX_TAPE_ECHO,1, FX_REV_HALL,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.80, 0.5, 0.72, 0.5, 0.38, 0.72, 0.0, 0.42, 1.0);
+  save_user_preset(4);
+  set_preset_name(4, "PLEXI CLASSIC ROCK");
+
+  // Bank 6: JCM800 80S ARENA
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,0, FX_COMP,1, FX_CRYWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,1, FX_SUPEROD,0, FX_RAT,1, FX_AMP_JCM800,0, FX_CAB_412GB,0,
+    FX_CHORUS,0, FX_FLANGER,1, FX_REV_PLATE,0, FX_EQ5,0,
+    FX_DELAY,0, FX_SPACE_ECHO,1, FX_REV_HALL,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.80, 0.5, 0.76, 0.5, 0.42, 0.82, 0.0, 0.45, 1.0);
+  save_user_preset(5);
+  set_preset_name(5, "JCM800 80S ARENA");
+
+  // Bank 7: ORANGE STONER FUZZ
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,0, FX_COMP,1, FX_AUTOWAH,1, FX_OCTAVER,0,
+    FX_73DRIVE,1, FX_MUFF,0, FX_RAT,1, FX_AMP_ORANGE,0, FX_CAB_412V30,0,
+    FX_PHASER,0, FX_ANALOG_DLY,0, FX_REV_SPRING,1, FX_PARAEQ,1,
+    FX_SPACE_ECHO,0, FX_TREMOLO,1, FX_REV_SHIMMER,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.78, 0.5, 0.75, 0.5, 0.46, 0.78, 0.0, 0.40, 1.0);
+  save_user_preset(6);
+  set_preset_name(6, "ORANGE STONER FUZZ");
+
+  // Bank 8: MESA BOOGIE LEAD
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,0, FX_COMP,1, FX_CRYWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,1, FX_KLON,1, FX_TS808,0, FX_AMP_MESA,0, FX_CAB_412V30,0,
+    FX_CHORUS,1, FX_ANALOG_DLY,1, FX_REV_PLATE,0, FX_EQ5,0,
+    FX_DELAY,0, FX_TAPE_ECHO,1, FX_REV_SHIMMER,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.80, 0.5, 0.78, 0.5, 0.44, 0.85, 0.0, 0.50, 1.0);
+  save_user_preset(7);
+  set_preset_name(7, "MESA BOOGIE LEAD");
+
+  // Bank 9: 5150 MODERN METAL
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,0, FX_COMP,1, FX_AUTOWAH,1, FX_OCTAVER,1,
+    FX_BOOSTER,0, FX_DIST,1, FX_TS808,0, FX_AMP_5150,0, FX_CAB_412V30,0,
+    FX_FLANGER,1, FX_ANALOG_DLY,1, FX_REV_PLATE,1, FX_EQ5,0,
+    FX_DELAY,0, FX_SPACE_ECHO,1, FX_REV_HALL,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.82, 0.5, 0.68, 0.5, 0.28, 0.76, 0.0, 0.62, 1.0);
+  save_user_preset(8);
+  set_preset_name(8, "5150 MODERN METAL");
+
+  // Bank 10: JC-120 AMBIENT SHIMMER
+  setup_bank_chain(
+    FX_TUNER,0, FX_GATE,1, FX_COMP,0, FX_AUTOWAH,1, FX_OCTAVER,1,
+    FX_73DRIVE,1, FX_KLON,1, FX_BLUESDRV,1, FX_AMP_JC120,0, FX_CAB_212AC,0,
+    FX_CHORUS,0, FX_TREMOLO,0, FX_REV_PLATE,0, FX_PARAEQ,1,
+    FX_DELAY,0, FX_SPACE_ECHO,0, FX_REV_SHIMMER,0, FX_PARAEQ,0
+  );
+  set_route_cfg(0.72, 0.5, 0.84, 0.5, 0.62, 0.92, 0.0, 0.25, 0.0);
+  save_user_preset(9);
+  set_preset_name(9, "JC-120 AMBIENT SHIMMER");
+);
+
+mem_magic != MEM_MAGIC_VAL ? (
+  mem_magic=MEM_MAGIC_VAL;
+  memset(USER_PRESET_BASE, 0, 2000);
+  in_gain_norm=0.5; out_gain_norm=0.5;
+  init_factory_banks();
+  load_preset(0);
+  sel_slot=7;
+) : (
+  // When loading a serialized preset, DSP state (delay lines, LFO phases, etc.)
+  // is not restored from file. Zero it for every slot so modulation/delay/reverb
+  // do not start from garbage state.
+  s=0; loop(NUM_SLOTS, clear_slot_dsp(s); s+=1;);
+);
+
+ui_modal_open=0; ui_preset_menu=0; ui_rename_open=0; rename_slot_idx=0; rename_return_menu=0;
+#rename_buf=""; #tmp_raw_name="";
+ui_save_flash=0; drag_knob=-1; drag_in=0; drag_out=0;
+drag_target=0; drag_start_y=0; drag_start_v=0;
+meter_in_L=0; meter_in_R=0; meter_out_L=0; meter_out_R=0;
+meter_a=0; meter_b=0;
+last_click_t=0; last_click_x=0; last_click_y=0; prev_gfx_w=0; prev_gfx_h=0;
+
+@serialize
+file_var(0, mem_magic);
+file_var(0, in_gain_norm);
+file_var(0, out_gain_norm);
+file_var(0, sel_slot);
+file_var(0, cur_preset);
+file_mem(0, SLOT_CFG_BASE, NUM_SLOTS*SLOT_CFG_STRIDE);
+file_mem(0, ROUTE_BASE, 16);
+file_mem(0, USER_PRESET_BASE, 2000);
+
+@slider
+in_gain_norm=slider1; out_gain_norm=slider2;
+
+@block
+slider1=in_gain_norm; slider2=out_gain_norm;
+
+// Parallel return tone-shaping filter (used when FREQ CUT = LOW)
+bq_set_lp(ROUTE_DSP_BASE+0, 3800, 0.7);
+
+blk_s = 0;
+loop(NUM_SLOTS,
+  blk_cfg = SLOT_CFG_BASE + blk_s * SLOT_CFG_STRIDE;
+  blk_fx = blk_cfg[0];
+  blk_dsp = SLOT_DSP_BASE + blk_s * SLOT_DSP_STRIDE;
+  blk_p0=blk_cfg[2]; blk_p1=blk_cfg[3]; blk_p2=blk_cfg[4]; blk_p3=blk_cfg[5]; blk_p4=blk_cfg[6]; blk_p5=blk_cfg[7];
+
+  blk_fx==FX_BOOSTER ? ( bq_set_hp(blk_dsp+0,35,0.7); bq_set_hshelf(blk_dsp+10,2400,0.7,(blk_p1-0.4)*10+blk_p2*6); )
+  : blk_fx==FX_TS808 ? ( bq_set_hp(blk_dsp+0,120,0.7); bq_set_peak(blk_dsp+10,880,1.0,4.5+blk_p0*4.5); bq_set_lp(blk_dsp+20,950+blk_p1*5200,0.707); )
+  : blk_fx==FX_KLON ? ( bq_set_peak(blk_dsp+0,1050,0.85,2.5+blk_p0*3.0); bq_set_hshelf(blk_dsp+10,2200,0.7,(blk_p1-0.5)*10); )
+  : blk_fx==FX_BLUESDRV ? ( bq_set_hp(blk_dsp+0,45,0.7); bq_set_lshelf(blk_dsp+10,260,0.7,2.0); bq_set_lp(blk_dsp+20,1200+blk_p1*5800,0.75); )
+  : blk_fx==FX_SUPEROD ? ( bq_set_hp(blk_dsp+0,160,0.75); bq_set_peak(blk_dsp+10,1150,1.1,3.5+blk_p0*3.0); bq_set_lp(blk_dsp+20,1100+blk_p1*5400,0.7); )
+  : blk_fx==FX_DIST ? ( bq_set_hp(blk_dsp+0,110,0.7); bq_set_peak(blk_dsp+10,1400,0.9,3.0); bq_set_lp(blk_dsp+20,850+blk_p1*6200,0.85); )
+  : blk_fx==FX_RAT ? ( bq_set_hp(blk_dsp+0,95,0.75); bq_set_peak(blk_dsp+10,1300,1.0,4.0); bq_set_lp(blk_dsp+20,800+(1-blk_p1)*6500,0.75); )
+  : blk_fx==FX_FUZZ ? ( bq_set_lshelf(blk_dsp+0,220,0.7,3.5); bq_set_lp(blk_dsp+10,900+blk_p2*4500,0.7); )
+  : blk_fx==FX_MUFF ? ( bq_set_lshelf(blk_dsp+0,240,0.7,(1-blk_p1)*7-2); bq_set_hshelf(blk_dsp+10,2400,0.7,blk_p1*8-3); bq_set_peak(blk_dsp+20,950,1.1,(blk_p2-0.5)*14-4); )
+  : blk_fx==FX_73DRIVE ? (
+    // Fixed filter coefficients for 73DRIVE (Neve 1073-style preamp)
+    bq_set_hp(blk_dsp+0,22,0.7);        // Transformer HP
+    bq_set_lp(blk_dsp+10,110,0.7);      // Transformer body LP
+    bq_set_lp(blk_dsp+20,13500,0.707);  // Transformer HF LP
+    bq_set_hp(blk_dsp+30,18,0.7);       // DC blocker
+    bq_set_lp(blk_dsp+40,850,0.707);    // Tone split (low)
+    bq_set_hp(blk_dsp+50,850,0.707);    // Tone split (high)
+    bq_set_lp(blk_dsp+60,5200,0.707);   // Bright LP
+    bq_set_lp(blk_dsp+70,18000,0.707);  // Output LP
+  )
+  : blk_fx==FX_OCTAVER ? ( bq_set_lp(blk_dsp+0,280,0.9); bq_set_lp(blk_dsp+10,1200+blk_p3*4500,0.75); )
+  : (blk_fx>=FX_AMP_FENDER && blk_fx<=FX_AMP_JC120) ? (
+    blk_b_db=(blk_p1-0.5)*14; blk_m_db=(blk_p2-0.5)*14; blk_t_db=(blk_p3-0.5)*14; blk_pr_db=(blk_p4-0.5)*10;
+    blk_fx==FX_AMP_FENDER ? ( bq_set_hp(blk_dsp+0,65,0.7); bq_set_lshelf(blk_dsp+10,160,0.7,blk_b_db+1.5); bq_set_peak(blk_dsp+20,460,0.9,blk_m_db-4.0); bq_set_hshelf(blk_dsp+30,2400,0.7,blk_t_db+2.5+blk_pr_db*0.5); )
+    : blk_fx==FX_AMP_BASSMAN ? ( bq_set_hp(blk_dsp+0,55,0.7); bq_set_lshelf(blk_dsp+10,175,0.7,blk_b_db+2.5); bq_set_peak(blk_dsp+20,650,0.85,blk_m_db+1.5); bq_set_hshelf(blk_dsp+30,2200,0.7,blk_t_db+2.0+blk_pr_db*0.5); )
+    : blk_fx==FX_AMP_TWEED ? ( bq_set_hp(blk_dsp+0,80,0.7); bq_set_lshelf(blk_dsp+10,210,0.7,blk_b_db+2.0); bq_set_peak(blk_dsp+20,750,0.85,blk_m_db+3.0); bq_set_hshelf(blk_dsp+30,2100,0.7,blk_t_db+0.5+blk_pr_db*0.4); )
+    : blk_fx==FX_AMP_VOX ? ( bq_set_hp(blk_dsp+0,85,0.7); bq_set_lshelf(blk_dsp+10,190,0.7,blk_b_db); bq_set_peak(blk_dsp+20,1300,0.85,blk_m_db+2.5); bq_set_hshelf(blk_dsp+30,2900,0.7,blk_t_db+3.0+blk_pr_db*0.6); )
+    : blk_fx==FX_AMP_PLEXI ? ( bq_set_hp(blk_dsp+0,95,0.75); bq_set_lshelf(blk_dsp+10,185,0.7,blk_b_db+1.0); bq_set_peak(blk_dsp+20,900,0.85,blk_m_db+3.0); bq_set_hshelf(blk_dsp+30,2500,0.7,blk_t_db+2.0+blk_pr_db*0.65); )
+    : blk_fx==FX_AMP_JCM800 ? ( bq_set_hp(blk_dsp+0,120,0.75); bq_set_lshelf(blk_dsp+10,180,0.7,blk_b_db); bq_set_peak(blk_dsp+20,950,0.95,blk_m_db+3.5); bq_set_hshelf(blk_dsp+30,2600,0.7,blk_t_db+1.5+blk_pr_db*0.7); )
+    : blk_fx==FX_AMP_ORANGE ? ( bq_set_hp(blk_dsp+0,75,0.7); bq_set_lshelf(blk_dsp+10,210,0.7,blk_b_db+2.5); bq_set_peak(blk_dsp+20,620,0.85,blk_m_db+4.0); bq_set_hshelf(blk_dsp+30,2300,0.7,blk_t_db-1.0+blk_pr_db*0.6); )
+    : blk_fx==FX_AMP_MESA ? ( bq_set_hp(blk_dsp+0,105,0.8); bq_set_lshelf(blk_dsp+10,135,0.7,blk_b_db+2.0); bq_set_peak(blk_dsp+20,720,1.0,blk_m_db-3.5); bq_set_hshelf(blk_dsp+30,3100,0.7,blk_t_db+2.0+blk_pr_db*0.7); )
+    : blk_fx==FX_AMP_5150 ? ( bq_set_hp(blk_dsp+0,130,0.8); bq_set_lshelf(blk_dsp+10,145,0.7,blk_b_db+1.5); bq_set_peak(blk_dsp+20,1100,0.95,blk_m_db+1.5); bq_set_hshelf(blk_dsp+30,2900,0.7,blk_t_db+2.5+blk_pr_db*0.7); )
+    : ( bq_set_hp(blk_dsp+0,45,0.7); bq_set_lshelf(blk_dsp+10,150,0.7,blk_b_db); bq_set_peak(blk_dsp+20,850,0.8,blk_m_db); bq_set_hshelf(blk_dsp+30,3400,0.7,blk_t_db+2.0+blk_pr_db*0.5); );
+  ) : (blk_fx>=FX_CAB_112BF && blk_fx<=FX_CAB_412V30) ? (
+    blk_res_db=(blk_p1-0.3)*8; blk_air_db=(blk_p2-0.5)*6;
+    blk_fx==FX_CAB_112BF ? ( bq_set_hp(blk_dsp+0,82,0.8); bq_set_peak(blk_dsp+10,115,1.4,blk_res_db); bq_set_peak(blk_dsp+20,2100,1.1,(blk_p0-0.5)*5-2.0); bq_set_lp(blk_dsp+30,4200+blk_p0*1800,0.9); bq_set_hshelf(blk_dsp+40,3200,0.7,blk_air_db); )
+    : blk_fx==FX_CAB_212AC ? ( bq_set_hp(blk_dsp+0,90,0.8); bq_set_peak(blk_dsp+10,130,1.3,blk_res_db); bq_set_peak(blk_dsp+20,2600,1.0,(blk_p0-0.5)*5+1.5); bq_set_lp(blk_dsp+30,4500+blk_p0*2000,0.85); bq_set_hshelf(blk_dsp+40,3500,0.7,blk_air_db); )
+    : blk_fx==FX_CAB_410TW ? ( bq_set_hp(blk_dsp+0,88,0.8); bq_set_peak(blk_dsp+10,140,1.3,blk_res_db); bq_set_peak(blk_dsp+20,1800,0.9,(blk_p0-0.5)*4); bq_set_lp(blk_dsp+30,3900+blk_p0*1700,0.85); bq_set_hshelf(blk_dsp+40,3000,0.7,blk_air_db); )
+    : blk_fx==FX_CAB_412GB ? ( bq_set_hp(blk_dsp+0,75,0.85); bq_set_peak(blk_dsp+10,105,1.5,blk_res_db+1.5); bq_set_peak(blk_dsp+20,1450,1.0,(blk_p0-0.5)*4+1.0); bq_set_lp(blk_dsp+30,3600+blk_p0*1600,0.95); bq_set_hshelf(blk_dsp+40,2800,0.7,blk_air_db); )
+    : ( bq_set_hp(blk_dsp+0,72,0.9); bq_set_peak(blk_dsp+10,98,1.5,blk_res_db+2.0); bq_set_peak(blk_dsp+20,2350,1.2,(blk_p0-0.5)*5+2.5); bq_set_lp(blk_dsp+30,4100+blk_p0*1900,0.95); bq_set_hshelf(blk_dsp+40,3100,0.7,blk_air_db); );
+  ) : blk_fx==FX_EQ5 ? (
+    bq_set_lshelf(blk_dsp+0,100,0.7,(blk_p0-0.5)*24); bq_set_peak(blk_dsp+10,350,1.0,(blk_p1-0.5)*24);
+    bq_set_peak(blk_dsp+20,900,1.0,(blk_p2-0.5)*24); bq_set_peak(blk_dsp+30,2500,1.0,(blk_p3-0.5)*24); bq_set_hshelf(blk_dsp+40,6000,0.7,(blk_p4-0.5)*24);
+  ) : blk_fx==FX_PARAEQ ? (
+    blk_lcf=20*exp(blk_p0*log(400/20)); blk_hcf=1500*exp(blk_p1*log(18000/1500)); blk_mf=220*exp(blk_p3*log(4800/220));
+    bq_set_hp(blk_dsp+0,blk_lcf,0.707); bq_set_hp(blk_dsp+10,blk_lcf,0.707);
+    bq_set_lp(blk_dsp+20,blk_hcf,0.707); bq_set_lp(blk_dsp+30,blk_hcf,0.707);
+    bq_set_lshelf(blk_dsp+40,160,0.7,(blk_p2-0.5)*24); bq_set_peak(blk_dsp+50,blk_mf,1.1,(blk_p4-0.5)*24);
+  ) : blk_fx==FX_CHORUS ? ( bq_set_lp(blk_dsp+0,1500+blk_p2*9500,0.7); )
+  : blk_fx==FX_ROTARY ? ( bq_set_lp(blk_dsp+0,900,0.7); bq_set_hp(blk_dsp+10,900,0.7); )
+  : blk_fx==FX_DELAY ? ( bq_set_lp(blk_dsp+0,900+blk_p2*10000,0.7); )
+  : blk_fx==FX_ANALOG_DLY ? ( bq_set_lp(blk_dsp+0,800+blk_p2*3200,0.75); bq_set_hp(blk_dsp+10,110,0.7); )
+  : blk_fx==FX_TAPE_ECHO ? ( bq_set_lp(blk_dsp+0,1100+(1-blk_p3)*4200,0.75); bq_set_hp(blk_dsp+10,130,0.7); )
+  : blk_fx==FX_SPACE_ECHO ? ( bq_set_lp(blk_dsp+0,5000,0.75); bq_set_hp(blk_dsp+10,140,0.7); bq_set_hp(blk_dsp+20,220,0.7); )
+  : (blk_fx>=FX_REV_HALL && blk_fx<=FX_REV_SHIMMER) ? (
+    bq_set_hshelf(blk_dsp+0,3200,0.7,(blk_p3-0.5)*14);
+    bq_set_hp(blk_dsp+10,blk_fx==FX_REV_SPRING?220:blk_fx==FX_REV_PLATE?140:85,0.7);
+    bq_set_hp(blk_dsp+20,480,0.7);
+  );
+  blk_s += 1;
+);
+
+
+
+
+@sample
+inL = spl0; inR = spl1;
+sr_hz = max(srate, 44100);
+in_g = db2lin((in_gain_norm - 0.5) * 48);
+sL = inL * in_g; sR = inR * in_g;
+
+m_inL=abs(sL); m_inR=abs(sR);
+m_inL = m_inL * 4.0; m_inR = m_inR * 4.0;
+meter_in_L = m_inL>meter_in_L ? m_inL : meter_in_L*0.99997;
+meter_in_R = m_inR>meter_in_R ? m_inR : meter_in_R*0.99997;
+
+slider3 < 0.5 ? (
+  // ---------- SERIAL PRE-FX CHAIN (slots 0..9: two rows) ----------
+  smp_i=0; loop(SERIAL_SLOTS, proc_slot(smp_i); smp_i+=1;);
+  preL=sL; preR=sR;
+
+  // ---------- PATH A : DRY / MODULATION (slots 10..13) ----------
+  sL=preL; sR=preR;
+  smp_i=PATH_A_START; loop(PATH_A_COUNT, proc_slot(smp_i); smp_i+=1;);
+  pA_L=sL; pA_R=sR;
+
+  // ---------- PATH B : PARALLEL STEREO AMBIENCE (slots 14..17) ----------
+  sL=preL; sR=preR;
+  smp_i=PATH_B_START; loop(PATH_B_COUNT, proc_slot(smp_i); smp_i+=1;);
+  pB_L=sL; pB_R=sR;
+
+  // ---------- PARALLEL MERGE & BLEND ----------
+  rb=ROUTE_BASE; rd=ROUTE_DSP_BASE;
+
+  a_g=fader_gain(rb[0]); b_g=fader_gain(rb[2]);
+  a_pan=(rb[1]-0.5)*2.0; b_pan=(rb[3]-0.5)*2.0;
+  a_pl=cos((a_pan+1.0)*$pi*0.25)*1.41421356;
+  a_pr=sin((a_pan+1.0)*$pi*0.25)*1.41421356;
+  b_pl=cos((b_pan+1.0)*$pi*0.25)*1.41421356;
+  b_pr=sin((b_pan+1.0)*$pi*0.25)*1.41421356;
+  pA_L*=a_g*a_pl; pA_R*=a_g*a_pr;
+  pB_L*=b_g*b_pl; pB_R*=b_g*b_pr;
+
+  // Optional low-pass on the wet parallel return
+  rb[8]>=0.5 ? (
+    pB_L=bq_proc_L(rd+0,pB_L); pB_R=bq_proc_R(rd+0,pB_R);
+  ) : (
+    rd[5]=0; rd[6]=0; rd[7]=0; rd[8]=0; rd[9]=0;
+  );
+
+  // Duck the parallel return while the dry signal is playing
+  duck_det=max(abs(preL),abs(preR));
+  duck_env=rd[10];
+  duck_env=duck_det>duck_env ? (0.995*duck_env+0.005*duck_det) : (0.9995*duck_env+0.0005*duck_det);
+  rd[10]=duck_env;
+  duck_amt=rb[7]*clamp((duck_env-0.015)*7.0,0,1);
+  duck_g=1.0-duck_amt*0.85;
+  pB_L*=duck_g; pB_R*=duck_g;
+
+  // Phase invert on path B
+  rb[6]>=0.5 ? ( pB_L=-pB_L; pB_R=-pB_R; );
+
+  // Crossfade / blend (linear so centre sums both paths)
+  xf=clamp(rb[4],0,1);
+  mL=pA_L*(1.0-xf)+pB_L*xf;
+  mR=pA_R*(1.0-xf)+pB_R*xf;
+
+  // Stereo spread (mid/side width)
+  sprd=rb[5]*2.0;
+  mid=(mL+mR)*0.5; side=(mL-mR)*0.5*sprd;
+  sL=mid+side; sR=mid-side;
+
+  // path level meters
+  ma=max(abs(pA_L),abs(pA_R))*2.2;
+  mb=max(abs(pB_L),abs(pB_R))*2.2;
+  meter_a=ma>meter_a?ma:meter_a*0.9999;
+  meter_b=mb>meter_b?mb:meter_b*0.9999;
+) : (
+  meter_a*=0.999; meter_b*=0.999;
+);
+
+out_g = db2lin((out_gain_norm - 0.5) * 48);
+sL = soft_tanh(sL * out_g * 0.75) * 1.33;
+sR = soft_tanh(sR * out_g * 0.75) * 1.33;
+
+m_outL=abs(sL); m_outR=abs(sR);
+m_outL = m_outL * 4.0; m_outR = m_outR * 4.0;
+meter_out_L=m_outL>meter_out_L?m_outL:meter_out_L*0.99997;
+meter_out_R=m_outR>meter_out_R?m_outR:meter_out_R*0.99997;
+spl0=sL; spl1=sR;
+
+
+@gfx 1280 720
+function vx(x) ( ox + x * sc; );
+function vy(y) ( oy + y * sc; );
+function vs(v) ( v * sc; );
+
+function fill_rrect(x, y, w, h, r) local(rx, ry, rw, rh, rr, iy, dy, dx) (
+  rx=floor(vx(x)+0.5); ry=floor(vy(y)+0.5); rw=floor(vs(w)+0.5); rh=floor(vs(h)+0.5);
+  rr=floor(min(vs(r),min(rw*0.5,rh*0.5))+0.5);
+  rr<=0 ? gfx_rect(rx,ry,rw,rh) : (
+    gfx_rect(rx,ry+rr,rw,rh-2*rr); gfx_rect(rx+rr,ry,rw-2*rr,rr); gfx_rect(rx+rr,ry+rh-rr,rw-2*rr,rr);
+    iy=0; loop(rr,
+      dy=rr-iy-0.5; dx=floor(sqrt(max(0,rr*rr-dy*dy))+0.5);
+      dx>0 ? ( gfx_rect(rx+rr-dx,ry+iy,dx,1); gfx_rect(rx+rw-rr,ry+iy,dx,1);
+        gfx_rect(rx+rr-dx,ry+rh-1-iy,dx,1); gfx_rect(rx+rw-rr,ry+rh-1-iy,dx,1); );
+      iy+=1;
+    );
+  );
+);
+function stroke_rrect(x, y, w, h, r) ( gfx_roundrect(vx(x),vy(y),vs(w),vs(h),vs(r),1); );
+
+// Exact analytical SDF rounded-rectangle stroke for pixel-perfect outer chassis borders
+function draw_sdf_rrect_stroke(x, y, w, h, r, thick, cr, cg, cb, alpha)
+  local(px, py, pw, ph, pr, pt, half_t, icx_L, icx_R, icy_T, icy_B,
+        ix0, ix1, iy0, iy1, ix, iy, dx, dy, dist, a, ccx, ccy) (
+  px=vx(x); py=vy(y); pw=vs(w); ph=vs(h); pr=min(vs(r),min(pw*0.5,ph*0.5));
+  pt=max(0.85,vs(thick)); half_t=pt*0.5;
+  icx_L=ceil(px+pr); icx_R=floor(px+pw-pr);
+  icy_T=ceil(py+pr); icy_B=floor(py+ph-pr);
+  ix0=floor(px-half_t-1); ix1=ceil(px+pw+half_t+1);
+  iy0=floor(py-half_t-1); iy1=ceil(py+ph+half_t+1);
+
+  iy=iy0; loop(icy_T-iy0,
+    dist=abs((iy+0.5)-py);
+    dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(icx_L,iy,icx_R-icx_L,1); );
+    iy+=1;
+  );
+  iy=icy_B; loop(iy1-icy_B+1,
+    dist=abs((iy+0.5)-(py+ph));
+    dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(icx_L,iy,icx_R-icx_L,1); );
+    iy+=1;
+  );
+  ix=ix0; loop(icx_L-ix0,
+    dist=abs((ix+0.5)-px);
+    dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(ix,icy_T,1,icy_B-icy_T); );
+    ix+=1;
+  );
+  ix=icx_R; loop(ix1-icx_R+1,
+    dist=abs((ix+0.5)-(px+pw));
+    dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(ix,icy_T,1,icy_B-icy_T); );
+    ix+=1;
+  );
+
+  ccx=px+pr; ccy=py+pr;
+  iy=iy0; loop(icy_T-iy0,
+    dy=(iy+0.5)-ccy;
+    ix=ix0; loop(icx_L-ix0,
+      dx=(ix+0.5)-ccx; dist=abs(sqrt(dx*dx+dy*dy)-pr);
+      dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(ix,iy,1,1); );
+      ix+=1;
+    );
+    iy+=1;
+  );
+  ccx=px+pw-pr; ccy=py+pr;
+  iy=iy0; loop(icy_T-iy0,
+    dy=(iy+0.5)-ccy;
+    ix=icx_R; loop(ix1-icx_R+1,
+      dx=(ix+0.5)-ccx; dist=abs(sqrt(dx*dx+dy*dy)-pr);
+      dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(ix,iy,1,1); );
+      ix+=1;
+    );
+    iy+=1;
+  );
+  ccx=px+pr; ccy=py+ph-pr;
+  iy=icy_B; loop(iy1-icy_B+1,
+    dy=(iy+0.5)-ccy;
+    ix=ix0; loop(icx_L-ix0,
+      dx=(ix+0.5)-ccx; dist=abs(sqrt(dx*dx+dy*dy)-pr);
+      dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(ix,iy,1,1); );
+      ix+=1;
+    );
+    iy+=1;
+  );
+  ccx=px+pw-pr; ccy=py+ph-pr;
+  iy=icy_B; loop(iy1-icy_B+1,
+    dy=(iy+0.5)-ccy;
+    ix=icx_R; loop(ix1-icx_R+1,
+      dx=(ix+0.5)-ccx; dist=abs(sqrt(dx*dx+dy*dy)-pr);
+      dist<half_t+0.5 ? ( a=clamp(half_t+0.5-dist,0,1)*alpha; gfx_set(cr,cg,cb,a); gfx_rect(ix,iy,1,1); );
+      ix+=1;
+    );
+    iy+=1;
+  );
+);
+
+function draw_soft_halo(cx, cy, r_core, spread, rC, gC, bC, intensity) local(step, t, rr, a, d) (
+  gfx_mode=1; step=0;
+  loop(14, t=step/13; d=t*spread; rr=r_core+d; a=intensity*0.068*exp(-(d*d)/(2*sqr(spread*0.36)));
+    gfx_set(rC,gC,bC,a); gfx_circle(vx(cx),vy(cy),vs(rr),1,1); step+=1; );
+  gfx_mode=0;
+);
+function draw_soft_rrect_bloom(x, y, w, h, r, spread, rC, gC, bC, intensity) local(step, t, d, a) (
+  gfx_mode=1; step=0;
+  loop(10, t=step/9; d=0.6+t*spread; a=intensity*0.036*exp(-(t*t)/0.25);
+    gfx_set(rC,gC,bC,a); fill_rrect(x-d,y-d,w+2*d,h+2*d,r+d*0.75); step+=1; );
+  gfx_mode=0;
+);
+function draw_inner_glass_glow(x, y, w, h, r, depth, rC, gC, bC, peak_a) local(px, py, pw, ph, pd) (
+  px=vx(x+2); py=vy(y+2); pw=vs(w-4); ph=vs(h-4); pd=max(1,vs(depth)); gfx_mode=1;
+  gfx_gradrect(px,py,pw,pd,rC,gC,bC,peak_a,0,0,0,0,0,0,0,-peak_a/pd);
+  gfx_gradrect(px,py+ph-pd,pw,pd,rC,gC,bC,0,0,0,0,0,0,0,0,peak_a/pd);
+  gfx_gradrect(px,py,pd,ph,rC,gC,bC,peak_a*0.7,0,0,0,-(peak_a*0.7)/pd,0,0,0,0);
+  gfx_gradrect(px+pw-pd,py,pd,ph,rC,gC,bC,0,0,0,0,(peak_a*0.7)/pd,0,0,0,0);
+  gfx_mode=0;
+);
+function draw_glow_circle(cx, cy, r, rC, gC, bC, intensity) (
+  draw_soft_halo(cx,cy,r*0.35,r*3.8,rC,gC,bC,intensity*1.1);
+  gfx_set(rC,gC,bC,0.96*intensity); gfx_circle(vx(cx),vy(cy),vs(r),1,1);
+  gfx_set(0.92,1.0,1.0,0.90*intensity); gfx_circle(vx(cx),vy(cy),vs(r*0.44),1,1);
+);
+function hit_rect(x, y, w, h) ( mx>=x && mx<=x+w && my>=y && my<=y+h; );
+function draw_centered_text(cx, cy, str, font_idx) local(tw, th) (
+  gfx_setfont(font_idx); gfx_measurestr(str,tw,th); gfx_x=vx(cx)-tw*0.5; gfx_y=vy(cy)-th*0.5; gfx_drawstr(str);
+);
+
+// Pixel-perfect analytical SDF neon signal cable primitives (seamless straight-to-curve transitions)
+function draw_cable_h(x1, x2, y, cr, cg, cb, active)
+  local(px1, px2, py, pw, gw, bw, cw, core_r, core_g, core_b, iy0, iy1, iy, dist, t, ga, ba, ca, pr, pg, pb) (
+  px1=floor(vx(min(x1,x2))+0.5); px2=floor(vx(max(x1,x2))+0.5); py=vy(y);
+  pw=px2-px1;
+  pw>0 ? (
+    core_r=min(1,cr+0.58); core_g=min(1,cg+0.48); core_b=1.0;
+    active ? (
+      gw=max(3.2,vs(3.4)); bw=max(0.90,vs(1.00)); cw=max(0.35,vs(0.44));
+      iy0=floor(py-gw-1); iy1=ceil(py+gw+1);
+      gfx_mode=1;
+      iy=iy0; loop(iy1-iy0+1,
+        dist=abs((iy+0.5)-py);
+        dist<=gw ? (
+          t=dist/gw; ga=0.25*exp(-t*t*3.2);
+          gfx_set(cr,cg,cb,ga); gfx_rect(px1,iy,pw,1);
+        );
+        iy+=1;
+      );
+      gfx_mode=0;
+      iy0=floor(py-bw-1.5); iy1=ceil(py+bw+1.5);
+      iy=iy0; loop(iy1-iy0+1,
+        dist=abs((iy+0.5)-py);
+        dist<bw+0.5 ? (
+          ba=clamp(bw+0.5-dist,0,1);
+          ca=clamp(cw+0.5-dist,0,1);
+          pr=cr+(core_r-cr)*ca; pg=cg+(core_g-cg)*ca; pb=cb+(core_b-cb)*ca;
+          gfx_set(pr,pg,pb,ba); gfx_rect(px1,iy,pw,1);
+        );
+        iy+=1;
+      );
+    ) : (
+      bw=max(0.55,vs(0.60));
+      iy0=floor(py-bw-1.5); iy1=ceil(py+bw+1.5);
+      gfx_mode=0;
+      iy=iy0; loop(iy1-iy0+1,
+        dist=abs((iy+0.5)-py);
+        dist<bw+0.5 ? (
+          ba=clamp(bw+0.5-dist,0,1)*0.55;
+          gfx_set(0.14,0.28,0.35,ba); gfx_rect(px1,iy,pw,1);
+        );
+        iy+=1;
+      );
+    );
+  );
+);
+function draw_cable_v(x, y1, y2, cr, cg, cb, active)
+  local(px, py1, py2, ph, gw, bw, cw, core_r, core_g, core_b, ix0, ix1, ix, dist, t, ga, ba, ca, pr, pg, pb) (
+  px=vx(x); py1=floor(vy(min(y1,y2))+0.5); py2=floor(vy(max(y1,y2))+0.5);
+  ph=py2-py1;
+  ph>0 ? (
+    core_r=min(1,cr+0.58); core_g=min(1,cg+0.48); core_b=1.0;
+    active ? (
+      gw=max(3.2,vs(3.4)); bw=max(0.90,vs(1.00)); cw=max(0.35,vs(0.44));
+      ix0=floor(px-gw-1); ix1=ceil(px+gw+1);
+      gfx_mode=1;
+      ix=ix0; loop(ix1-ix0+1,
+        dist=abs((ix+0.5)-px);
+        dist<=gw ? (
+          t=dist/gw; ga=0.25*exp(-t*t*3.2);
+          gfx_set(cr,cg,cb,ga); gfx_rect(ix,py1,1,ph);
+        );
+        ix+=1;
+      );
+      gfx_mode=0;
+      ix0=floor(px-bw-1.5); ix1=ceil(px+bw+1.5);
+      ix=ix0; loop(ix1-ix0+1,
+        dist=abs((ix+0.5)-px);
+        dist<bw+0.5 ? (
+          ba=clamp(bw+0.5-dist,0,1);
+          ca=clamp(cw+0.5-dist,0,1);
+          pr=cr+(core_r-cr)*ca; pg=cg+(core_g-cg)*ca; pb=cb+(core_b-cb)*ca;
+          gfx_set(pr,pg,pb,ba); gfx_rect(ix,py1,1,ph);
+        );
+        ix+=1;
+      );
+    ) : (
+      bw=max(0.55,vs(0.60));
+      ix0=floor(px-bw-1.5); ix1=ceil(px+bw+1.5);
+      gfx_mode=0;
+      ix=ix0; loop(ix1-ix0+1,
+        dist=abs((ix+0.5)-px);
+        dist<bw+0.5 ? (
+          ba=clamp(bw+0.5-dist,0,1)*0.55;
+          gfx_set(0.14,0.28,0.35,ba); gfx_rect(ix,py1,1,ph);
+        );
+        ix+=1;
+      );
+    );
+  );
+);
+function draw_cable_arc(cx, cy, r, a1, a2, cr, cg, cb, active)
+  local(ccx, ccy, rr, ix_c, iy_c, gw, bw, cw, core_r, core_g, core_b,
+        ix0, ix1, iy0, iy1, ix, iy, dx, dy, r_pix, dist, t, ga, ba, ca, pr, pg, pb, r_min, r_max) (
+  ccx=vx(cx); ccy=vy(cy); rr=vs(r);
+  ix_c=floor(ccx+0.5); iy_c=floor(ccy+0.5);
+  core_r=min(1,cr+0.58); core_g=min(1,cg+0.48); core_b=1.0;
+
+  active ? (
+    gw=max(3.2,vs(3.4)); bw=max(0.90,vs(1.00)); cw=max(0.35,vs(0.44));
+    a1 < 0.2 ? (
+      ix0=ix_c; ix1=ceil(ccx+rr+gw+1); iy0=floor(ccy-rr-gw-1); iy1=iy_c-1;
+    ) : a1 < 2.0 ? (
+      ix0=ix_c; ix1=ceil(ccx+rr+gw+1); iy0=iy_c; iy1=ceil(ccy+rr+gw+1);
+    ) : a1 < 3.6 ? (
+      ix0=floor(ccx-rr-gw-1); ix1=ix_c-1; iy0=iy_c; iy1=ceil(ccy+rr+gw+1);
+    ) : (
+      ix0=floor(ccx-rr-gw-1); ix1=ix_c-1; iy0=floor(ccy-rr-gw-1); iy1=iy_c-1;
+    );
+
+    r_min=max(0,rr-gw-0.5); r_max=rr+gw+0.5;
+    gfx_mode=1;
+    iy=iy0; loop(iy1-iy0+1,
+      dy=(iy+0.5)-ccy;
+      ix=ix0; loop(ix1-ix0+1,
+        dx=(ix+0.5)-ccx;
+        r_pix=sqrt(dx*dx+dy*dy);
+        (r_pix>=r_min && r_pix<=r_max) ? (
+          dist=abs(r_pix-rr);
+          dist<=gw ? (
+            t=dist/gw; ga=0.25*exp(-t*t*3.2);
+            gfx_set(cr,cg,cb,ga); gfx_rect(ix,iy,1,1);
+          );
+        );
+        ix+=1;
+      );
+      iy+=1;
+    );
+
+    r_min=max(0,rr-bw-1.0); r_max=rr+bw+1.0;
+    gfx_mode=0;
+    iy=iy0; loop(iy1-iy0+1,
+      dy=(iy+0.5)-ccy;
+      ix=ix0; loop(ix1-ix0+1,
+        dx=(ix+0.5)-ccx;
+        r_pix=sqrt(dx*dx+dy*dy);
+        (r_pix>=r_min && r_pix<=r_max) ? (
+          dist=abs(r_pix-rr);
+          dist<bw+0.5 ? (
+            ba=clamp(bw+0.5-dist,0,1);
+            ca=clamp(cw+0.5-dist,0,1);
+            pr=cr+(core_r-cr)*ca; pg=cg+(core_g-cg)*ca; pb=cb+(core_b-cb)*ca;
+            gfx_set(pr,pg,pb,ba); gfx_rect(ix,iy,1,1);
+          );
+        );
+        ix+=1;
+      );
+      iy+=1;
+    );
+  ) : (
+    bw=max(0.55,vs(0.60));
+    a1 < 0.2 ? (
+      ix0=ix_c; ix1=ceil(ccx+rr+bw+1); iy0=floor(ccy-rr-bw-1); iy1=iy_c-1;
+    ) : a1 < 2.0 ? (
+      ix0=ix_c; ix1=ceil(ccx+rr+bw+1); iy0=iy_c; iy1=ceil(ccy+rr+bw+1);
+    ) : a1 < 3.6 ? (
+      ix0=floor(ccx-rr-bw-1); ix1=ix_c-1; iy0=iy_c; iy1=ceil(ccy+rr+bw+1);
+    ) : (
+      ix0=floor(ccx-rr-bw-1); ix1=ix_c-1; iy0=floor(ccy-rr-bw-1); iy1=iy_c-1;
+    );
+    r_min=max(0,rr-bw-1.0); r_max=rr+bw+1.0;
+    gfx_mode=0;
+    iy=iy0; loop(iy1-iy0+1,
+      dy=(iy+0.5)-ccy;
+      ix=ix0; loop(ix1-ix0+1,
+        dx=(ix+0.5)-ccx;
+        r_pix=sqrt(dx*dx+dy*dy);
+        (r_pix>=r_min && r_pix<=r_max) ? (
+          dist=abs(r_pix-rr);
+          dist<bw+0.5 ? (
+            ba=clamp(bw+0.5-dist,0,1)*0.55;
+            gfx_set(0.14,0.28,0.35,ba); gfx_rect(ix,iy,1,1);
+          );
+        );
+        ix+=1;
+      );
+      iy+=1;
+    );
+  );
+);
+function draw_arrow_r(tip_x, cy, sz, cr, cg, cb, active) (
+  active ? (
+    draw_soft_halo(tip_x-sz*0.4,cy,0.8,sz*1.5,cr,cg,cb,0.55);
+    gfx_set(min(1,cr+0.35),min(1,cg+0.25),1.0,0.98);
+  ) : gfx_set(0.18,0.34,0.42,0.55);
+  gfx_triangle(vx(tip_x),vy(cy), vx(tip_x-sz),vy(cy-sz*0.68), vx(tip_x-sz),vy(cy+sz*0.68));
+  gfx_line(vx(tip_x),vy(cy), vx(tip_x-sz),vy(cy-sz*0.68), 1);
+  gfx_line(vx(tip_x),vy(cy), vx(tip_x-sz),vy(cy+sz*0.68), 1);
+);
+function draw_arrow_d(cx, tip_y, sz, cr, cg, cb, active) (
+  active ? (
+    draw_soft_halo(cx,tip_y-sz*0.4,0.8,sz*1.5,cr,cg,cb,0.55);
+    gfx_set(min(1,cr+0.35),min(1,cg+0.25),1.0,0.98);
+  ) : gfx_set(0.18,0.34,0.42,0.55);
+  gfx_triangle(vx(cx),vy(tip_y), vx(cx-sz*0.68),vy(tip_y-sz), vx(cx+sz*0.68),vy(tip_y-sz));
+  gfx_line(vx(cx),vy(tip_y), vx(cx-sz*0.68),vy(tip_y-sz), 1);
+  gfx_line(vx(cx),vy(tip_y), vx(cx+sz*0.68),vy(tip_y-sz), 1);
+);
+
+// TRON IDENTITY DISC (Replaces "O" in BTONE)
+function draw_tron_disc(cx, cy, r_out) local(ccx, ccy, i, ang, r_body, r_in, r_bez, r_hole, x1, y1, x2, y2, gap_a) (
+  ccx=vx(cx); ccy=vy(cy);
+  r_body=r_out*0.81; r_in=r_out*0.56; r_bez=r_out*0.48; r_hole=r_out*0.355; gap_a=0.38;
+  draw_soft_halo(cx, cy, r_out*0.78, r_out*0.95, 1.0, 0.46, 0.04, 0.80);
+  gfx_set(1.0, 0.82, 0.18, 0.98); gfx_circle(ccx, ccy, vs(r_out), 1, 1);
+  gfx_set(1.0, 0.95, 0.55, 0.85); gfx_circle(ccx, ccy, vs(r_out-0.42), 0, 1);
+  gfx_set(0.65, 0.32, 0.03, 0.45);
+  i=0; loop(36,
+    ang=i*(2*$pi/36);
+    x1=cx+sin(ang)*(r_body+0.15); y1=cy-cos(ang)*(r_body+0.15);
+    x2=cx+sin(ang)*(r_out-0.25);  y2=cy-cos(ang)*(r_out-0.25);
+    gfx_line(vx(x1), vy(y1), vx(x2), vy(y2), 1); i+=1;
+  );
+  gfx_set(0.09, 0.10, 0.12, 1.0); gfx_circle(ccx, ccy, vs(r_body), 1, 1);
+  gfx_set(0.30, 0.27, 0.24, 0.72);
+  gfx_arc(ccx, ccy, vs(r_body-0.35), -2.4, -0.5, 1); gfx_arc(ccx, ccy, vs(r_body-0.35), 0.7, 2.5, 1);
+  i=0; loop(4,
+    ang = i==0 ? -0.62 : i==1 ? 0.62 : i==2 ? ($pi-0.62) : ($pi+0.62);
+    gfx_set(0.11, 0.11, 0.12, 0.95);
+    x1=cx+sin(ang)*(r_body-0.3); y1=cy-cos(ang)*(r_body-0.3);
+    x2=cx+sin(ang)*(r_body+0.85); y2=cy-cos(ang)*(r_body+0.85);
+    gfx_line(vx(x1), vy(y1), vx(x2), vy(y2), 1);
+    gfx_set(0.42, 0.38, 0.34, 0.80);
+    x1=cx+sin(ang)*(r_in+0.65); y1=cy-cos(ang)*(r_in+0.65);
+    x2=cx+sin(ang)*(r_body-0.1); y2=cy-cos(ang)*(r_body-0.1);
+    gfx_line(vx(x1), vy(y1), vx(x2), vy(y2), 1); i+=1;
+  );
+  gfx_mode=1; gfx_set(1.0, 0.48, 0.04, 0.42);
+  gfx_arc(ccx, ccy, vs(r_in-0.75), gap_a, 2*$pi-gap_a, 1); gfx_arc(ccx, ccy, vs(r_in+0.75), gap_a, 2*$pi-gap_a, 1);
+  gfx_mode=0;
+  gfx_set(1.0, 0.82, 0.18, 0.98);
+  gfx_arc(ccx, ccy, vs(r_in-0.32), gap_a, 2*$pi-gap_a, 1); gfx_arc(ccx, ccy, vs(r_in), gap_a, 2*$pi-gap_a, 1); gfx_arc(ccx, ccy, vs(r_in+0.32), gap_a, 2*$pi-gap_a, 1);
+  gfx_set(1.0, 0.95, 0.55, 0.92); gfx_arc(ccx, ccy, vs(r_in), gap_a+0.04, 2*$pi-gap_a-0.04, 1);
+  gfx_set(0.14, 0.14, 0.16, 1.0); gfx_circle(ccx, ccy, vs(r_bez), 1, 1);
+  gfx_set(0.38, 0.35, 0.32, 0.72); gfx_circle(ccx, ccy, vs(r_bez), 0, 1);
+  gfx_set(0.06, 0.08, 0.11, 1.0); gfx_circle(ccx, ccy, vs(r_hole), 1, 1);
+  gfx_set(0.03, 0.05, 0.07, 0.95); gfx_circle(ccx, ccy, vs(r_hole), 0, 1);
+);
+
+function get_fx_short_name(fx_id, out_str) (
+  fx_id==FX_EMPTY?strcpy(out_str,"EMPTY SLOT") : fx_id==FX_COMP?strcpy(out_str,"COMPRESSOR") : fx_id==FX_GATE?strcpy(out_str,"NOISE GATE")
+  : fx_id==FX_AUTOWAH?strcpy(out_str,"AUTO-WAH") : fx_id==FX_CRYWAH?strcpy(out_str,"CRY WAH") : fx_id==FX_TUNER?strcpy(out_str,"TUNER")
+  : fx_id==FX_OCTAVER?strcpy(out_str,"OCTAVER") : fx_id==FX_BOOSTER?strcpy(out_str,"BOOSTER") : fx_id==FX_TS808?strcpy(out_str,"TS808 OD") : fx_id==FX_KLON?strcpy(out_str,"KLON CENTAUR")
+  : fx_id==FX_BLUESDRV?strcpy(out_str,"BLUES DRV") : fx_id==FX_SUPEROD?strcpy(out_str,"SUPER OD") : fx_id==FX_DIST?strcpy(out_str,"DISTORTION")
+  : fx_id==FX_RAT?strcpy(out_str,"RAT DIST") : fx_id==FX_FUZZ?strcpy(out_str,"FUZZ FACE") : fx_id==FX_MUFF?strcpy(out_str,"BIG MUFF")
+  : fx_id==FX_73DRIVE?strcpy(out_str,"73 DRIVE") : fx_id==FX_AMP_FENDER?strcpy(out_str,"DELUXE AMP") : fx_id==FX_AMP_BASSMAN?strcpy(out_str,"BASSMAN AMP")
+  : fx_id==FX_AMP_TWEED?strcpy(out_str,"TWEED 5E3") : fx_id==FX_AMP_VOX?strcpy(out_str,"VOX AC30 AMP") : fx_id==FX_AMP_PLEXI?strcpy(out_str,"PLEXI AMP")
+  : fx_id==FX_AMP_JCM800?strcpy(out_str,"JCM800 AMP") : fx_id==FX_AMP_ORANGE?strcpy(out_str,"ORANGE AMP") : fx_id==FX_AMP_MESA?strcpy(out_str,"MESA BOOGIE")
+  : fx_id==FX_AMP_5150?strcpy(out_str,"5150 METAL") : fx_id==FX_AMP_JC120?strcpy(out_str,"JC-120 CLEAN") : fx_id==FX_CAB_112BF?strcpy(out_str,"1x12 BF CAB")
+  : fx_id==FX_CAB_212AC?strcpy(out_str,"2x12 AC CAB") : fx_id==FX_CAB_410TW?strcpy(out_str,"4x10 TWEED") : fx_id==FX_CAB_412GB?strcpy(out_str,"4x12 GB CAB")
+  : fx_id==FX_CAB_412V30?strcpy(out_str,"4x12 V30 CAB") : fx_id==FX_EQ5?strcpy(out_str,"EQ") : fx_id==FX_PARAEQ?strcpy(out_str,"PARAMETRIC EQ")
+  : fx_id==FX_CHORUS?strcpy(out_str,"CHORUS") : fx_id==FX_FLANGER?strcpy(out_str,"FLANGER") : fx_id==FX_PHASER?strcpy(out_str,"PHASER")
+  : fx_id==FX_TREMOLO?strcpy(out_str,"TREMOLO") : fx_id==FX_ROTARY?strcpy(out_str,"ROTARY / VIB") : fx_id==FX_DELAY?strcpy(out_str,"DIGITAL DLY")
+  : fx_id==FX_ANALOG_DLY?strcpy(out_str,"ANALOG DLY") : fx_id==FX_TAPE_ECHO?strcpy(out_str,"TAPE ECHO") : fx_id==FX_SPACE_ECHO?strcpy(out_str,"SPACE ECHO")
+  : fx_id==FX_REV_HALL?strcpy(out_str,"HALL REVERB") : fx_id==FX_REV_PLATE?strcpy(out_str,"PLATE REVERB") : fx_id==FX_REV_SPRING?strcpy(out_str,"SPRING REV")
+  : strcpy(out_str,"SHIMMER / AMBIENT");
+);
+
+function get_fx_param_count(fx_id) (
+  fx_id==FX_EMPTY ? 0 : fx_id==FX_COMP ? 6 : fx_id==FX_GATE ? 4 : fx_id==FX_AUTOWAH ? 4 : fx_id==FX_CRYWAH ? 4 : fx_id==FX_TUNER ? 1
+  : fx_id==FX_OCTAVER ? 4 : (fx_id>=FX_BOOSTER && fx_id<=FX_RAT) ? 3 : (fx_id>=FX_FUZZ && fx_id<=FX_MUFF) ? 4
+  : fx_id==FX_73DRIVE ? 6 : (fx_id>=FX_AMP_FENDER && fx_id<=FX_AMP_JC120) ? 6 : (fx_id>=FX_CAB_112BF && fx_id<=FX_CAB_412V30) ? 4
+  : (fx_id==FX_EQ5 || fx_id==FX_PARAEQ) ? 6 : (fx_id>=FX_CHORUS && fx_id<=FX_TREMOLO) ? 4 : fx_id==FX_ROTARY ? 5 : 6;
+);
+
+function get_fx_param_label(fx_id, p_idx, out_str) (
+  fx_id==FX_COMP ? ( p_idx==0?strcpy(out_str,"THRESH"):p_idx==1?strcpy(out_str,"RATIO"):p_idx==2?strcpy(out_str,"ATTACK"):p_idx==3?strcpy(out_str,"RELEASE"):p_idx==4?strcpy(out_str,"MAKEUP"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_GATE ? ( p_idx==0?strcpy(out_str,"THRESH"):p_idx==1?strcpy(out_str,"ATTACK"):p_idx==2?strcpy(out_str,"DECAY"):strcpy(out_str,"RANGE"); )
+  : fx_id==FX_AUTOWAH ? ( p_idx==0?strcpy(out_str,"SENS"):p_idx==1?strcpy(out_str,"RESONANCE"):p_idx==2?strcpy(out_str,"RANGE"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_CRYWAH ? ( p_idx==0?strcpy(out_str,"PEDAL"):p_idx==1?strcpy(out_str,"Q PEAK"):p_idx==2?strcpy(out_str,"BOOST"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_TUNER ? ( strcpy(out_str,"MUTE"); )
+  : fx_id==FX_BOOSTER ? ( p_idx==0?strcpy(out_str,"BOOST"):p_idx==1?strcpy(out_str,"TONE"):strcpy(out_str,"BRIGHT"); )
+  : (fx_id==FX_TS808 || fx_id==FX_SUPEROD) ? ( p_idx==0?strcpy(out_str,"DRIVE"):p_idx==1?strcpy(out_str,"TONE"):strcpy(out_str,"LEVEL"); )
+  : fx_id==FX_KLON ? ( p_idx==0?strcpy(out_str,"GAIN"):p_idx==1?strcpy(out_str,"TREBLE"):strcpy(out_str,"OUTPUT"); )
+  : fx_id==FX_BLUESDRV ? ( p_idx==0?strcpy(out_str,"GAIN"):p_idx==1?strcpy(out_str,"TONE"):strcpy(out_str,"LEVEL"); )
+  : (fx_id==FX_DIST || fx_id==FX_RAT) ? ( p_idx==0?strcpy(out_str,"DIST"):p_idx==1?strcpy(out_str,"FILTER"):strcpy(out_str,"VOLUME"); )
+  : fx_id==FX_FUZZ ? ( p_idx==0?strcpy(out_str,"FUZZ"):p_idx==1?strcpy(out_str,"BIAS"):p_idx==2?strcpy(out_str,"TONE"):strcpy(out_str,"VOLUME"); )
+  : fx_id==FX_MUFF ? ( p_idx==0?strcpy(out_str,"SUSTAIN"):p_idx==1?strcpy(out_str,"TONE"):p_idx==2?strcpy(out_str,"MIDS"):strcpy(out_str,"VOLUME"); )
+  : fx_id==FX_73DRIVE ? ( p_idx==0?strcpy(out_str,"DRIVE"):p_idx==1?strcpy(out_str,"TONE"):p_idx==2?strcpy(out_str,"OUTPUT"):p_idx==3?strcpy(out_str,"XFORMER"):p_idx==4?strcpy(out_str,"SOFTCLIP"):strcpy(out_str,"INPUT"); )
+  : fx_id==FX_OCTAVER ? ( p_idx==0?strcpy(out_str,"SUB OCT"):p_idx==1?strcpy(out_str,"OCT UP"):p_idx==2?strcpy(out_str,"DRY"):strcpy(out_str,"TONE"); )
+  : (fx_id>=FX_AMP_FENDER && fx_id<=FX_AMP_JC120) ? ( p_idx==0?strcpy(out_str,"GAIN"):p_idx==1?strcpy(out_str,"BASS"):p_idx==2?strcpy(out_str,"MID"):p_idx==3?strcpy(out_str,"TREBLE"):p_idx==4?strcpy(out_str,"PRESENCE"):strcpy(out_str,"MASTER"); )
+  : (fx_id>=FX_CAB_112BF && fx_id<=FX_CAB_412V30) ? ( p_idx==0?strcpy(out_str,"MIC AXIS"):p_idx==1?strcpy(out_str,"RESONANCE"):p_idx==2?strcpy(out_str,"AIR"):strcpy(out_str,"LEVEL"); )
+  : fx_id==FX_EQ5 ? ( p_idx==0?strcpy(out_str,"100 HZ"):p_idx==1?strcpy(out_str,"350 HZ"):p_idx==2?strcpy(out_str,"900 HZ"):p_idx==3?strcpy(out_str,"2.5 KHZ"):p_idx==4?strcpy(out_str,"6.0 KHZ"):strcpy(out_str,"LEVEL"); )
+  : fx_id==FX_PARAEQ ? ( p_idx==0?strcpy(out_str,"LOW CUT"):p_idx==1?strcpy(out_str,"HIGH CUT"):p_idx==2?strcpy(out_str,"LOW GAIN"):p_idx==3?strcpy(out_str,"MID FREQ"):p_idx==4?strcpy(out_str,"MID GAIN"):strcpy(out_str,"LEVEL"); )
+  : (fx_id==FX_CHORUS || fx_id==FX_FLANGER || fx_id==FX_PHASER) ? ( p_idx==0?strcpy(out_str,"RATE"):p_idx==1?strcpy(out_str,"DEPTH"):p_idx==2?strcpy(out_str,fx_id==FX_CHORUS?"TONE":"FEEDBACK"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_TREMOLO ? ( p_idx==0?strcpy(out_str,"RATE"):p_idx==1?strcpy(out_str,"DEPTH"):p_idx==2?strcpy(out_str,"SHAPE"):strcpy(out_str,"STEREO"); )
+  : fx_id==FX_ROTARY ? ( p_idx==0?strcpy(out_str,"SPEED"):p_idx==1?strcpy(out_str,"DEPTH"):p_idx==2?strcpy(out_str,"HORN BAL"):p_idx==3?strcpy(out_str,"DRIVE"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_DELAY ? ( p_idx==0?strcpy(out_str,"TIME"):p_idx==1?strcpy(out_str,"FEEDBACK"):p_idx==2?strcpy(out_str,"TONE"):p_idx==3?strcpy(out_str,"MOD"):p_idx==4?strcpy(out_str,"SPREAD"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_ANALOG_DLY ? ( p_idx==0?strcpy(out_str,"TIME"):p_idx==1?strcpy(out_str,"FEEDBACK"):p_idx==2?strcpy(out_str,"WARMTH"):p_idx==3?strcpy(out_str,"MOD"):p_idx==4?strcpy(out_str,"SPREAD"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_TAPE_ECHO ? ( p_idx==0?strcpy(out_str,"TIME"):p_idx==1?strcpy(out_str,"REPEATS"):p_idx==2?strcpy(out_str,"WOW/FLUT"):p_idx==3?strcpy(out_str,"TAPE AGE"):p_idx==4?strcpy(out_str,"SATURATE"):strcpy(out_str,"MIX"); )
+  : fx_id==FX_SPACE_ECHO ? ( p_idx==0?strcpy(out_str,"RATE/TIME"):p_idx==1?strcpy(out_str,"INTENSITY"):p_idx==2?strcpy(out_str,"HEADS"):p_idx==3?strcpy(out_str,"FLUTTER"):p_idx==4?strcpy(out_str,"REVERB"):strcpy(out_str,"MIX"); )
+  : ( p_idx==0?strcpy(out_str,"DECAY"):p_idx==1?strcpy(out_str,"PRE-DLY"):p_idx==2?strcpy(out_str,"DAMP"):p_idx==3?strcpy(out_str,"TONE"):p_idx==4?strcpy(out_str,fx_id==FX_REV_SHIMMER?"SHIMMER":"CHARACTER"):strcpy(out_str,"MIX (DRY/WET)"); );
+);
+
+function format_param_val(fx_id, p_idx, val, out_str) (
+  fx_id==FX_TUNER ? ( val>=0.5 ? strcpy(out_str,"MUTED") : strcpy(out_str,"THRU"); )
+  : fx_id==FX_BOOSTER && p_idx==0 ? sprintf(out_str,"+%.1f dB",val*20)
+  : fx_id==FX_73DRIVE && p_idx==0 ? sprintf(out_str,"%.0f",val*100)
+  : fx_id==FX_73DRIVE && p_idx==3 ? sprintf(out_str,"%.0f",val*100)
+  : fx_id==FX_73DRIVE && p_idx==4 ? sprintf(out_str,"%.0f",val*100)
+  : fx_id==FX_73DRIVE && p_idx==5 ? sprintf(out_str,"%+.1f dB",(val-0.5)*36)
+  : fx_id==FX_DELAY && p_idx==0 ? sprintf(out_str,"%d ms",floor(40+val*1160))
+  : fx_id==FX_ANALOG_DLY && p_idx==0 ? sprintf(out_str,"%d ms",floor(25+val*625))
+  : fx_id==FX_TAPE_ECHO && p_idx==0 ? sprintf(out_str,"%d ms",floor(50+val*850))
+  : fx_id==FX_SPACE_ECHO && p_idx==0 ? sprintf(out_str,"%d ms",floor(60+val*740))
+  : (fx_id>=FX_REV_HALL && fx_id<=FX_REV_SHIMMER) && p_idx==0 ? sprintf(out_str,"%.1f s",0.6+val*5.8)
+  : (fx_id>=FX_REV_HALL && fx_id<=FX_REV_SHIMMER) && p_idx==1 ? sprintf(out_str,"%d ms",floor(2+val*120))
+  : fx_id==FX_EQ5 ? sprintf(out_str,"%+.1f dB",(val-0.5)*24)
+  : fx_id==FX_PARAEQ && p_idx==0 ? sprintf(out_str,"%.0f Hz",20*exp(val*log(400/20)))
+  : fx_id==FX_PARAEQ && p_idx==1 ? sprintf(out_str,"%.1f kHz",(1500*exp(val*log(18000/1500)))*0.001)
+  : fx_id==FX_PARAEQ && p_idx==3 ? sprintf(out_str,"%.0f Hz",220*exp(val*log(4800/220)))
+  : fx_id==FX_PARAEQ && (p_idx==2 || p_idx==4 || p_idx==5) ? sprintf(out_str,"%+.1f dB",(val-0.5)*24)
+  : (fx_id>=FX_CHORUS && fx_id<=FX_ROTARY) && p_idx==0 ? sprintf(out_str,"%.1f Hz",0.1+val*(fx_id==FX_TREMOLO?13.0:fx_id==FX_ROTARY?7.2:4.5))
+  : fx_id==FX_COMP && p_idx==1 ? sprintf(out_str,"%.1f:1",1.5+val*10.5)
+  : fx_id==FX_COMP && p_idx==0 ? sprintf(out_str,"%.0f dB",-38+(1-val)*34)
+  : fx_id==FX_GATE && p_idx==0 ? sprintf(out_str,"%.0f dB",-72+val*52)
+  : sprintf(out_str,"%.0f%%",val*100);
+);
+
+function get_note_name(midi_i, out_str) local(pc, oct) (
+  pc=((midi_i%12)+12)%12; oct=floor(midi_i/12)-1;
+  pc==0?sprintf(out_str,"C%d",oct):pc==1?sprintf(out_str,"C#%d",oct):pc==2?sprintf(out_str,"D%d",oct)
+  :pc==3?sprintf(out_str,"D#%d",oct):pc==4?sprintf(out_str,"E%d",oct):pc==5?sprintf(out_str,"F%d",oct)
+  :pc==6?sprintf(out_str,"F#%d",oct):pc==7?sprintf(out_str,"G%d",oct):pc==8?sprintf(out_str,"G#%d",oct)
+  :pc==9?sprintf(out_str,"A%d",oct):pc==10?sprintf(out_str,"A#%d",oct):sprintf(out_str,"B%d",oct);
+);
+
+function draw_stomp_knob(cx, cy, r, val, cr, cg, cb, active) local(ang, px, py) (
+  ang=-2.356+val*4.712;
+  gfx_set(0,0,0,0.45); gfx_circle(vx(cx+0.8),vy(cy+1.2),vs(r+0.8),1,1);
+  gfx_set(0.10,0.12,0.15,1.0); gfx_circle(vx(cx),vy(cy),vs(r),1,1);
+  gfx_set(0.24,0.28,0.34,0.85); gfx_circle(vx(cx),vy(cy),vs(r*0.76),1,1);
+  gfx_set(cr,cg,cb,active?0.55:0.22); gfx_circle(vx(cx),vy(cy),vs(r),0,1);
+  px=cx+sin(ang)*(r*0.78); py=cy-cos(ang)*(r*0.78);
+  gfx_set(0.92,0.98,1.0,active?0.95:0.55); gfx_line(vx(cx),vy(cy),vx(px),vy(py),1);
+);
+
+function draw_footswitch(cx, cy, lr, lg, lb, active) (
+  gfx_set(0,0,0,0.5); gfx_circle(vx(cx+0.7),vy(cy+1.0),vs(7.2),1,1);
+  gfx_set(0.38,0.43,0.48,1.0); gfx_circle(vx(cx),vy(cy),vs(6.8),1,1);
+  gfx_set(0.68,0.74,0.80,0.9); gfx_circle(vx(cx),vy(cy),vs(5.0),1,1);
+  gfx_set(0.88,0.92,0.96,0.95); gfx_circle(vx(cx),vy(cy-0.5),vs(3.4),1,1);
+  gfx_set(0.18,0.22,0.26,0.9); gfx_circle(vx(cx),vy(cy),vs(6.8),0,1);
+  active ? (
+    draw_glow_circle(cx,cy-12,2.2,lr,lg,lb,0.95);
+  ) : (
+    gfx_set(0.14,0.18,0.22,0.9); gfx_circle(vx(cx),vy(cy-12),vs(2.2),1,1);
+  );
+);
+
+function get_pedal_colors(fx_id) (
+  // Sets global tmp_br, tmp_bg, tmp_bb (body) and tmp_ar, tmp_ag, tmp_ab (led/accent)
+  tmp_br=0.14; tmp_bg=0.22; tmp_bb=0.30; tmp_ar=0.25; tmp_ag=0.92; tmp_ab=1.0;
+  fx_id==FX_TUNER ? (tmp_br=0.08; tmp_bg=0.28; tmp_bb=0.68; tmp_ar=0.22; tmp_ag=0.96; tmp_ab=1.0;)
+  : fx_id==FX_COMP ? (tmp_br=0.80; tmp_bg=0.58; tmp_bb=0.08; tmp_ar=1.0; tmp_ag=0.82; tmp_ab=0.25;)
+  : fx_id==FX_GATE ? (tmp_br=0.70; tmp_bg=0.18; tmp_bb=0.12; tmp_ar=1.0; tmp_ag=0.45; tmp_ab=0.25;)
+  : fx_id==FX_AUTOWAH ? (tmp_br=0.58; tmp_bg=0.14; tmp_bb=0.32; tmp_ar=1.0; tmp_ag=0.35; tmp_ab=0.65;)
+  : fx_id==FX_CRYWAH ? (tmp_br=0.14; tmp_bg=0.15; tmp_bb=0.18; tmp_ar=1.0; tmp_ag=0.72; tmp_ab=0.20;)
+  : fx_id==FX_OCTAVER ? (tmp_br=0.48; tmp_bg=0.12; tmp_bb=0.26; tmp_ar=1.0; tmp_ag=0.30; tmp_ab=0.55;)
+  : fx_id==FX_BOOSTER ? (tmp_br=0.82; tmp_bg=0.36; tmp_bb=0.08; tmp_ar=1.0; tmp_ag=0.68; tmp_ab=0.25;)
+  : fx_id==FX_TS808 ? (tmp_br=0.08; tmp_bg=0.58; tmp_bb=0.26; tmp_ar=0.22; tmp_ag=1.0; tmp_ab=0.55;)
+  : fx_id==FX_KLON ? (tmp_br=0.76; tmp_bg=0.62; tmp_bb=0.32; tmp_ar=1.0; tmp_ag=0.85; tmp_ab=0.35;)
+  : fx_id==FX_BLUESDRV ? (tmp_br=0.10; tmp_bg=0.34; tmp_bb=0.72; tmp_ar=0.35; tmp_ag=0.75; tmp_ab=1.0;)
+  : fx_id==FX_SUPEROD ? (tmp_br=0.84; tmp_bg=0.66; tmp_bb=0.10; tmp_ar=1.0; tmp_ag=0.85; tmp_ab=0.30;)
+  : fx_id==FX_DIST ? (tmp_br=0.72; tmp_bg=0.12; tmp_bb=0.16; tmp_ar=1.0; tmp_ag=0.32; tmp_ab=0.32;)
+  : fx_id==FX_RAT ? (tmp_br=0.16; tmp_bg=0.17; tmp_bb=0.20; tmp_ar=1.0; tmp_ag=0.32; tmp_ab=0.32;)
+  : fx_id==FX_FUZZ ? (tmp_br=0.42; tmp_bg=0.18; tmp_bb=0.68; tmp_ar=0.78; tmp_ag=0.48; tmp_ab=1.0;)
+  : fx_id==FX_MUFF ? (tmp_br=0.48; tmp_bg=0.50; tmp_bb=0.54; tmp_ar=1.0; tmp_ag=0.32; tmp_ab=0.32;)
+  : fx_id==FX_73DRIVE ? (tmp_br=0.18; tmp_bg=0.30; tmp_bb=0.42; tmp_ar=1.0; tmp_ag=0.78; tmp_ab=0.25;)
+  : (fx_id>=FX_AMP_FENDER && fx_id<=FX_AMP_JC120) ? (
+      fx_id==FX_AMP_ORANGE ? (tmp_br=0.84; tmp_bg=0.38; tmp_bb=0.06;) :
+      fx_id==FX_AMP_TWEED ? (tmp_br=0.68; tmp_bg=0.52; tmp_bb=0.24;) :
+      fx_id==FX_AMP_VOX ? (tmp_br=0.24; tmp_bg=0.18; tmp_bb=0.14;) :
+      (tmp_br=0.14; tmp_bg=0.15; tmp_bb=0.17;);
+      tmp_ar=1.0; tmp_ag=0.72; tmp_ab=0.25;
+  )
+  : (fx_id>=FX_CAB_112BF && fx_id<=FX_CAB_412V30) ? (tmp_br=0.12; tmp_bg=0.13; tmp_bb=0.15; tmp_ar=0.32; tmp_ag=0.90; tmp_ab=1.0;)
+  : fx_id==FX_EQ5 ? (tmp_br=0.12; tmp_bg=0.14; tmp_bb=0.17; tmp_ar=0.30; tmp_ag=0.95; tmp_ab=1.0;)
+  : fx_id==FX_PARAEQ ? (tmp_br=0.15; tmp_bg=0.18; tmp_bb=0.24; tmp_ar=1.0; tmp_ag=0.88; tmp_ab=0.28;)
+  : fx_id==FX_TREMOLO ? (tmp_br=0.09; tmp_bg=0.56; tmp_bb=0.44; tmp_ar=0.28; tmp_ag=1.0; tmp_ab=0.68;)
+  : fx_id==FX_CHORUS ? (tmp_br=0.08; tmp_bg=0.36; tmp_bb=0.72; tmp_ar=0.25; tmp_ag=0.85; tmp_ab=1.0;)
+  : fx_id==FX_FLANGER ? (tmp_br=0.44; tmp_bg=0.14; tmp_bb=0.68; tmp_ar=0.85; tmp_ag=0.45; tmp_ab=1.0;)
+  : fx_id==FX_PHASER ? (tmp_br=0.78; tmp_bg=0.34; tmp_bb=0.10; tmp_ar=0.32; tmp_ag=1.0; tmp_ab=0.82;)
+  : fx_id==FX_ROTARY ? (tmp_br=0.32; tmp_bg=0.20; tmp_bb=0.14; tmp_ar=1.0; tmp_ag=0.65; tmp_ab=0.22;)
+  : fx_id==FX_DELAY ? (tmp_br=0.72; tmp_bg=0.28; tmp_bb=0.10; tmp_ar=0.35; tmp_ag=0.95; tmp_ab=1.0;)
+  : fx_id==FX_ANALOG_DLY ? (tmp_br=0.58; tmp_bg=0.16; tmp_bb=0.24; tmp_ar=1.0; tmp_ag=0.55; tmp_ab=0.25;)
+  : fx_id==FX_TAPE_ECHO ? (tmp_br=0.18; tmp_bg=0.24; tmp_bb=0.22; tmp_ar=1.0; tmp_ag=0.82; tmp_ab=0.25;)
+  : fx_id==FX_SPACE_ECHO ? (tmp_br=0.20; tmp_bg=0.23; tmp_bb=0.26; tmp_ar=0.32; tmp_ag=0.98; tmp_ab=0.68;)
+  : fx_id==FX_REV_SHIMMER ? (tmp_br=0.24; tmp_bg=0.32; tmp_bb=0.68; tmp_ar=0.65; tmp_ag=0.95; tmp_ab=1.0;)
+  : fx_id==FX_REV_HALL ? (tmp_br=0.08; tmp_bg=0.48; tmp_bb=0.56; tmp_ar=0.32; tmp_ag=0.98; tmp_ab=0.85;)
+  : fx_id==FX_REV_PLATE ? (tmp_br=0.09; tmp_bg=0.52; tmp_bb=0.74; tmp_ar=0.32; tmp_ag=0.92; tmp_ab=1.0;)
+  : (tmp_br=0.62; tmp_bg=0.34; tmp_bb=0.12; tmp_ar=1.0; tmp_ag=0.62; tmp_ab=0.30;);
+);
+
+function draw_pedal_card(s, fx_id, x, y, w, h, selected, active, path_id)
+  local(cx, cfg, dim, br, bg, bb, ar, ag, ab, px, py, pw, ph, i, j, bx, val, ky, ang, ac_r, ac_g, ac_b, sx1, sy1) (
+  cx=x+w*0.5; cfg=SLOT_CFG_BASE+s*SLOT_CFG_STRIDE;
+  ac_r = path_id==2 ? 0.80 : 0.25;
+  ac_g = path_id==2 ? 0.44 : 0.92;
+  ac_b = 1.0;
+
+  fx_id==FX_EMPTY ? (
+    selected ? draw_soft_rrect_bloom(x,y,w,h,7,8,ac_r,ac_g,ac_b,0.55);
+    gfx_set(0.035,0.062,0.088,0.92); fill_rrect(x,y,w,h,7);
+    gfx_set(selected?0.55:0.16, selected?0.96:0.32, selected?1.0:0.42, selected?0.95:0.55);
+    stroke_rrect(x,y,w,h,7);
+    gfx_set(0.07,0.14,0.19,0.95); gfx_circle(vx(cx),vy(y+h*0.46),vs(13),1,1);
+    gfx_set(0.24,0.70,0.84,selected?0.9:0.55); gfx_circle(vx(cx),vy(y+h*0.46),vs(13),0,1);
+    gfx_line(vx(cx-5.5),vy(y+h*0.46),vx(cx+5.5),vy(y+h*0.46));
+    gfx_line(vx(cx),vy(y+h*0.46-5.5),vx(cx),vy(y+h*0.46+5.5));
+    gfx_set(0.45,0.68,0.78,0.72); draw_centered_text(cx,y+h-13,"EMPTY",7);
+  ) : (
+    get_pedal_colors(fx_id);
+    dim = active ? 1.0 : 0.42;
+    br=tmp_br*dim; bg=tmp_bg*dim; bb=tmp_bb*dim;
+    ar=tmp_ar; ag=tmp_ag; ab=tmp_ab;
+
+    // Selection or active glow halo
+    selected ? draw_soft_rrect_bloom(x,y,w,h,7,11,ac_r,ac_g,ac_b,0.85)
+    : active ? draw_soft_rrect_bloom(x,y,w,h,7,5,ar,ag,ab,0.22);
+
+    // Drop shadow
+    gfx_set(0,0,0,0.65); fill_rrect(x+2,y+4,w,h,7);
+
+    // Side input/output jack nuts
+    gfx_set(0.32,0.38,0.44,0.9);
+    gfx_rect(vx(x-2.5),vy(y+h*0.44-5),vs(3),vs(10));
+    gfx_rect(vx(x+w-0.5),vy(y+h*0.44-5),vs(3),vs(10));
+
+    // Special silhouette: CRY WAH tapered treadle
+    fx_id==FX_CRYWAH ? (
+      gfx_set(0.18*dim,0.20*dim,0.24*dim,1.0);
+      fill_rrect(x+11,y+4,w-22,h-6,6);
+      gfx_set(0.36*dim,0.40*dim,0.46*dim,0.9);
+      stroke_rrect(x+11,y+4,w-22,h-6,6);
+      // Tapered rocker body
+      gfx_set(0.08,0.09,0.11,1.0);
+      gfx_triangle(vx(x+16),vy(y+7), vx(x+w-16),vy(y+7), vx(x+w-13),vy(y+h-6));
+      gfx_triangle(vx(x+16),vy(y+7), vx(x+w-13),vy(y+h-6), vx(x+13),vy(y+h-6));
+      // Brushed metal center treadle plate
+      gfx_set(0.55*dim,0.46*dim,0.30*dim,0.9);
+      gfx_triangle(vx(x+21),vy(y+14), vx(x+w-21),vy(y+14), vx(x+w-18),vy(y+h-14));
+      gfx_triangle(vx(x+21),vy(y+14), vx(x+w-18),vy(y+h-14), vx(x+18),vy(y+h-14));
+      // Rubber grip ribs
+      gfx_set(0.06,0.07,0.09,0.92);
+      i=0; loop(5, gfx_rect(vx(x+22),vy(y+22+i*11),vs(w-44),vs(3.5)); i+=1; );
+      active ? draw_glow_circle(cx,y+10,2.2,ar,ag,ab,0.95);
+    )
+    // Special silhouette: AMPLIFIER HEAD / COMBO
+    : (fx_id>=FX_AMP_FENDER && fx_id<=FX_AMP_JC120) ? (
+      gfx_set(0.07,0.08,0.10,1.0); fill_rrect(x+1,y+6,w-2,h-10,5);
+      gfx_set(br*1.3,bg*1.3,bb*1.3,0.95); fill_rrect(x+3,y+8,w-6,h-14,4);
+      // Grille cloth
+      gfx_set(0.09,0.08,0.07,0.96); fill_rrect(x+7,y+12,w-14,h-36,3);
+      gfx_set(0.28*dim,0.23*dim,0.17*dim,0.55);
+      i=0; loop(7, gfx_line(vx(x+9),vy(y+15+i*7),vx(x+w-9),vy(y+15+i*7)); i+=1; );
+      // Brand badge on grille
+      gfx_set(0.88*dim,0.82*dim,0.68*dim,0.95); fill_rrect(cx-18,y+28,36,12,2);
+      gfx_set(0.08,0.08,0.09,1.0);
+      draw_centered_text(cx,y+34,fx_id==FX_AMP_FENDER?"FENDER":fx_id==FX_AMP_BASSMAN?"BASS":fx_id==FX_AMP_TWEED?"TWEED"
+        :fx_id==FX_AMP_VOX?"VOX":fx_id==FX_AMP_PLEXI?"PLEXI":fx_id==FX_AMP_JCM800?"JCM800":fx_id==FX_AMP_ORANGE?"ORANGE"
+        :fx_id==FX_AMP_MESA?"MESA":fx_id==FX_AMP_5150?"5150":"JC120",7);
+      // Control strip at bottom
+      gfx_set(0.62*dim,0.52*dim,0.34*dim,0.95); gfx_rect(vx(x+6),vy(y+h-21),vs(w-12),vs(11));
+      i=0; loop(5, gfx_set(0.10,0.11,0.12,1.0); gfx_circle(vx(x+13+i*11),vy(y+h-15.5),vs(2.6),1,1); i+=1; );
+      active ? draw_glow_circle(x+w-10,y+13,2.0,1.0,0.38,0.22,0.95);
+    )
+    // Special silhouette: SPEAKER CABINET
+    : (fx_id>=FX_CAB_112BF && fx_id<=FX_CAB_412V30) ? (
+      gfx_set(0.06,0.07,0.09,1.0); fill_rrect(x+2,y+4,w-4,h-8,4);
+      gfx_set(0.24,0.28,0.32,0.85); stroke_rrect(x+2,y+4,w-4,h-8,4);
+      // Corner protectors
+      gfx_set(0.32,0.36,0.40,0.95);
+      gfx_rect(vx(x+2),vy(y+4),vs(7),vs(7)); gfx_rect(vx(x+w-9),vy(y+4),vs(7),vs(7));
+      gfx_rect(vx(x+2),vy(y+h-11),vs(7),vs(7)); gfx_rect(vx(x+w-9),vy(y+h-11),vs(7),vs(7));
+      // Mesh grille
+      gfx_set(0.11,0.12,0.14,0.98); fill_rrect(x+7,y+10,w-14,h-20,2);
+      // Speaker cones behind grille
+      (fx_id==FX_CAB_112BF) ? (
+        gfx_set(0.06,0.07,0.08,0.9); gfx_circle(vx(cx),vy(y+h*0.5),vs(19),1,1);
+        gfx_set(0.22,0.25,0.28,0.6); gfx_circle(vx(cx),vy(y+h*0.5),vs(18),0,1);
+        gfx_circle(vx(cx),vy(y+h*0.5),vs(6),1,1);
+      ) : (fx_id==FX_CAB_212AC) ? (
+        gfx_set(0.06,0.07,0.08,0.9); gfx_circle(vx(cx),vy(y+29),vs(13),1,1); gfx_circle(vx(cx),vy(y+61),vs(13),1,1);
+        gfx_set(0.22,0.25,0.28,0.6); gfx_circle(vx(cx),vy(y+29),vs(12),0,1); gfx_circle(vx(cx),vy(y+61),vs(12),0,1);
+      ) : (
+        i=0; loop(2, j=0; loop(2,
+          sx1=cx-12+i*24; sy1=y+31+j*28;
+          gfx_set(0.06,0.07,0.08,0.92); gfx_circle(vx(sx1),vy(sy1),vs(10.5),1,1);
+          gfx_set(0.22,0.25,0.29,0.55); gfx_circle(vx(sx1),vy(sy1),vs(10),0,1);
+          gfx_circle(vx(sx1),vy(sy1),vs(3.2),1,1);
+          j+=1; ); i+=1; );
+      );
+      gfx_set(0.75*dim,0.78*dim,0.82*dim,0.9); fill_rrect(cx-15,y+h*0.5-5,30,10,2);
+      gfx_set(0.07,0.08,0.10,1.0); draw_centered_text(cx,y+h*0.5,fx_id==FX_CAB_412V30?"V30":fx_id==FX_CAB_412GB?"GB":"CAB",7);
+    )
+    // Standard Stompbox Enclosures (custom styled per FX family!)
+    : (
+      // Chassis body with vertical bevel highlight
+      gfx_set(br,bg,bb,1.0); fill_rrect(x+4,y+2,w-8,h-4,6);
+      // Special iridescent cosmic gradient for Shimmer Reverb!
+      fx_id==FX_REV_SHIMMER ? (
+        gfx_gradrect(vx(x+5),vy(y+4),vs(w-10),vs(h-8),
+          0.16*dim,0.85*dim,0.95*dim,0.82,
+          0.42*dim/max(1,vs(w-10)), -0.35*dim/max(1,vs(w-10)), 0.05*dim/max(1,vs(w-10)), 0,
+          -0.08*dim/max(1,vs(h-8)), -0.45*dim/max(1,vs(h-8)), 0.15*dim/max(1,vs(h-8)), 0);
+        gfx_set(0.95,0.98,1.0,active?0.85:0.35);
+        gfx_circle(vx(x+16),vy(y+18),vs(1.1),1,1); gfx_circle(vx(x+w-15),vy(y+25),vs(1.3),1,1);
+        gfx_circle(vx(x+22),vy(y+52),vs(0.9),1,1); gfx_circle(vx(x+w-19),vy(y+48),vs(1.2),1,1);
+      );
+      // Top sheen bevel
+      gfx_gradrect(vx(x+5),vy(y+3),vs(w-10),vs(16),1,1,1,0.16*dim,0,0,0,0,0,0,0,-0.16*dim/max(1,vs(16)));
+      // Border
+      gfx_set(selected?0.65:min(1,br*1.6+0.15), selected?0.98:min(1,bg*1.6+0.15), selected?1.0:min(1,bb*1.6+0.18), selected?0.98:0.75);
+      stroke_rrect(x+4,y+2,w-8,h-4,6);
+
+      // Per-pedal internal hardware details
+      fx_id==FX_TUNER ? (
+        gfx_set(0.03,0.06,0.11,0.98); fill_rrect(x+10,y+8,w-20,30,3);
+        gfx_set(0.22,0.85,1.0,0.65*dim); stroke_rrect(x+10,y+8,w-20,30,3);
+        gfx_arc(vx(cx),vy(y+34),vs(17),-1.0,1.0,1);
+        gfx_set(0.30,1.0,0.72,0.95*dim); gfx_line(vx(cx),vy(y+34),vx(cx),vy(y+14));
+        gfx_set(0.06,0.10,0.18,0.92); fill_rrect(x+8,y+43,w-16,13,2);
+        gfx_set(0.90,0.97,1.0,dim); draw_centered_text(cx,y+49.5,"TUNER",7);
+        draw_footswitch(cx,y+h-16,ar,ag,ab,active);
+      )
+      : fx_id==FX_EQ5 ? (
+        gfx_set(0.05,0.07,0.10,0.95); fill_rrect(x+8,y+8,w-16,44,3);
+        i=0; loop(5, bx=cx-20+i*10;
+          gfx_set(0.14,0.24,0.30,0.9); gfx_rect(vx(bx-0.8),vy(y+13),vs(1.6),vs(32));
+          val=cfg[2+i]; ky=y+14+(1-val)*28;
+          gfx_set(0.32,0.95,1.0,active?0.95:0.45); fill_rrect(bx-2.8,ky,5.6,4,1);
+          i+=1; );
+        gfx_set(0.90,0.96,1.0,dim); draw_centered_text(cx,y+58,"EQ",7);
+        draw_footswitch(cx,y+h-14,ar,ag,ab,active);
+      )
+      : (fx_id==FX_SPACE_ECHO || fx_id==FX_TAPE_ECHO) ? (
+        gfx_set(0.05,0.07,0.09,0.96); fill_rrect(x+9,y+8,w-18,28,3);
+        gfx_set(0.28,0.88,0.65,0.6*dim); stroke_rrect(x+9,y+8,w-18,28,3);
+        gfx_set(0.55*dim,0.62*dim,0.68*dim,0.95);
+        gfx_circle(vx(cx-12),vy(y+22),vs(8),0,1); gfx_circle(vx(cx+12),vy(y+22),vs(8),0,1);
+        gfx_circle(vx(cx-12),vy(y+22),vs(2.5),1,1); gfx_circle(vx(cx+12),vy(y+22),vs(2.5),1,1);
+        gfx_set(0.08,0.10,0.12,0.9); fill_rrect(x+8,y+41,w-16,15,2);
+        gfx_set(0.88,0.98,0.92,dim); draw_centered_text(cx,y+48.5,fx_id==FX_SPACE_ECHO?"SPACE ECHO":"TAPE ECHO",7);
+        draw_footswitch(cx,y+h-15,ar,ag,ab,active);
+      )
+      : (fx_id==FX_BOOSTER || fx_id==FX_GATE) ? (
+        gfx_set(0.06,0.08,0.11,0.90); fill_rrect(x+8,y+34,w-16,16,2);
+        gfx_set(0.95,0.98,1.0,dim); draw_centered_text(cx,y+42,fx_id==FX_BOOSTER?"BOOSTER":"NOISE GATE",7);
+        draw_stomp_knob(cx,y+19,9.5,cfg[2],ar,ag,ab,active);
+        draw_footswitch(cx,y+h-16,ar,ag,ab,active);
+      )
+      : (
+        // 3-knob classic stompbox (OD, Dist, Comp, Mod, Delay, Reverb)
+        draw_stomp_knob(cx-17,y+16,6.5,cfg[2],ar,ag,ab,active);
+        draw_stomp_knob(cx,   y+22,6.5,cfg[3],ar,ag,ab,active);
+        draw_stomp_knob(cx+17,y+16,6.5,cfg[4],ar,ag,ab,active);
+        fx_id==FX_REV_SHIMMER ? (
+          gfx_set(0.05,0.07,0.12,0.82); fill_rrect(x+8,y+34,w-16,22,2);
+          gfx_set(0.92,0.99,1.0,dim);
+          draw_centered_text(cx,y+40,"SHIMMER",7);
+          draw_centered_text(cx,y+50,"FREEZE",7);
+        ) : (
+          gfx_set(0.05,0.07,0.10,0.88); fill_rrect(x+8,y+37,w-16,17,2);
+          fx_id==FX_COMP?strcpy(#p_short,"COMP"):fx_id==FX_KLON?strcpy(#p_short,"KLON")
+          :fx_id==FX_DIST?strcpy(#p_short,"DISTORT"):fx_id==FX_PARAEQ?strcpy(#p_short,"PARA EQ")
+          :fx_id==FX_ROTARY?strcpy(#p_short,"ROTARY"):fx_id==FX_DELAY?strcpy(#p_short,"DIGI DLY")
+          :fx_id==FX_ANALOG_DLY?strcpy(#p_short,"ANA DLY"):fx_id==FX_REV_HALL?strcpy(#p_short,"HALL REV")
+          :fx_id==FX_REV_PLATE?strcpy(#p_short,"PLATE REV"):get_fx_short_name(fx_id,#p_short);
+          gfx_set(0.92,0.98,1.0,dim); draw_centered_text(cx,y+45.5,#p_short,7);
+        );
+        draw_footswitch(cx,y+h-15,ar,ag,ab,active);
+      );
+    );
+
+    selected ? (
+      gfx_set(0.65,0.99,1.0,0.98); stroke_rrect(x-1,y-1,w+2,h+2,7.5);
+    );
+  );
+);
+
+function draw_neon_knob(cx, cy, r, val, label, val_txt, is_active)
+  local(ang_min, ang_max, ang, px, py, step, d_v, d_px, g, rr, shade, r_cap, r_ring, t, xs, ys, xe, ye, ccx, ccy, rr_px, ti, ta, tx1, ty1, tx2, ty2) (
+  ang_min=-2.356; ang_max=2.356; ang=ang_min+val*(ang_max-ang_min);
+  r_ring=r+6.5; r_cap=r-4.5; ccx=vx(cx); ccy=vy(cy); rr_px=vs(r_ring);
+  gfx_set(0.76,0.94,1.0,is_active?0.95:0.45); draw_centered_text(cx,cy-r-24,label,4);
+
+  // Outer radial tick marks around 270 deg sweep
+  ti=0;
+  loop(13,
+    ta=ang_min+(ti/12)*(ang_max-ang_min);
+    tx1=cx+sin(ta)*(r_ring+3.5); ty1=cy-cos(ta)*(r_ring+3.5);
+    tx2=cx+sin(ta)*(r_ring+6.2); ty2=cy-cos(ta)*(r_ring+6.2);
+    gfx_set(0.28,0.72,0.86,ta<=ang && is_active ? 0.72 : 0.24);
+    gfx_line(vx(tx1),vy(ty1),vx(tx2),vy(ty2),1);
+    ti+=1;
+  );
+
+  // Dark recessed track groove
+  gfx_set(0.08,0.16,0.22,0.90);
+  gfx_arc(ccx,ccy,rr_px-vs(0.8),ang_min,ang_max,1);
+  gfx_arc(ccx,ccy,rr_px,ang_min,ang_max,1);
+  gfx_arc(ccx,ccy,rr_px+vs(0.8),ang_min,ang_max,1);
+
+  is_active ? (
+    xs=vx(cx+sin(ang_min)*r_ring); ys=vy(cy-cos(ang_min)*r_ring);
+    xe=vx(cx+sin(ang)*r_ring); ye=vy(cy-cos(ang)*r_ring);
+    gfx_mode=1; step=0;
+    loop(8,
+      t=step/7; d_v=1.2+t*6.0; g=0.055*exp(-(t*t)/0.28);
+      gfx_set(0.10,0.85,1.0,g);
+      d_px=vs(d_v);
+      gfx_arc(ccx,ccy,max(1,rr_px-d_px*0.5),ang_min,ang,1);
+      gfx_arc(ccx,ccy,rr_px+d_px*0.5,ang_min,ang,1);
+      step+=1;
+    );
+    gfx_mode=0;
+    gfx_set(0.22,0.92,1.0,0.96);
+    gfx_arc(ccx,ccy,rr_px-vs(1.1),ang_min,ang,1);
+    gfx_arc(ccx,ccy,rr_px,ang_min,ang,1);
+    gfx_arc(ccx,ccy,rr_px+vs(1.1),ang_min,ang,1);
+    gfx_set(0.75,0.99,1.0,0.95); gfx_arc(ccx,ccy,rr_px,ang_min,ang,1);
+    draw_glow_circle(cx+sin(ang)*r_ring,cy-cos(ang)*r_ring,2.2,0.50,0.98,1.0,0.95);
+  ) : (
+    val>0.005 ? ( gfx_set(0.24,0.48,0.58,0.80); gfx_arc(ccx,ccy,rr_px,ang_min,ang,1); );
+  );
+
+  // 3D beveled machined dark aluminum rotary cap
+  gfx_set(0,0,0,0.65); gfx_circle(ccx+vs(0.8),ccy+vs(1.8),vs(r_cap+2.5),1,1);
+  gfx_set(0.05,0.08,0.11,1.0); gfx_circle(ccx,ccy,vs(r_cap+2.0),1,1);
+  step=0; loop(8, t=step/7; rr=r_cap*(1.0-t*0.58); shade=0.10+t*0.14;
+    gfx_set(shade*0.82,shade*1.02,shade*1.20,1.0); gfx_circle(ccx,vy(cy-t*1.0),vs(rr),1,1); step+=1; );
+  gfx_set(0.07,0.10,0.13,1.0); gfx_circle(ccx,ccy,vs(r_cap*0.55),1,1);
+  gfx_set(0.32,0.82,0.95,is_active?0.40:0.16); gfx_circle(ccx,ccy,vs(r_cap),0,1);
+  gfx_set(0.24,0.40,0.48,0.35); gfx_circle(ccx,ccy,vs(r_cap*0.55),0,1);
+
+  // Crisp glowing indicator needle
+  px=cx+sin(ang)*(r_cap-2.5); py=cy-cos(ang)*(r_cap-2.5);
+  is_active ? draw_soft_halo(px,py,0.8,5,0.32,0.95,1.0,0.75);
+  gfx_set(0.88,1.0,1.0,is_active?1.0:0.55);
+  gfx_line(vx(cx+sin(ang)*(r_cap*0.28)),vy(cy-cos(ang)*(r_cap*0.28)),vx(px),vy(py),1);
+  gfx_circle(vx(px),vy(py),vs(1.6),1,1);
+  gfx_set(0.72,0.94,1.0,is_active?0.95:0.45); draw_centered_text(cx,cy+r+23,val_txt,3);
+);
+
+function draw_io_meter(x, y, label, norm_val, meterL, meterR, right_leds)
+  local(i, seg, lvlL, lvlR, kx, ky, kr, ang) (
+  // Left 4 tiny status LED dots
+  i=0; loop(4,
+    lvlL=clamp(max(meterL,meterR)*1.35,0,1);
+    i==3 ? ( lvlL>0.88?gfx_set(1.0,0.32,0.28,0.95):gfx_set(0.22,0.12,0.14,0.7); )
+    : i==2 ? ( lvlL>0.65?gfx_set(1.0,0.75,0.22,0.95):gfx_set(0.22,0.18,0.12,0.7); )
+    : ( lvlL>0.18+i*0.2?gfx_set(0.24,0.96,0.72,0.95):gfx_set(0.10,0.20,0.24,0.7); );
+    gfx_circle(vx(x+8),vy(y+13+i*6.5),vs(1.9),1,1);
+    i+=1;
+  );
+  gfx_set(0.76,0.94,1.0,0.92); draw_centered_text(x+70,y+11,label,4);
+  // Dual stereo LED bar housing
+  gfx_set(0.03,0.05,0.08,0.98); fill_rrect(x+20,y+18,100,14,2);
+  gfx_set(0.14,0.32,0.40,0.55); stroke_rrect(x+20,y+18,100,14,2);
+  lvlL=clamp(meterL*1.35,0,1); lvlR=clamp(meterR*1.35,0,1);
+  i=0; loop(16,
+    seg=(i+1)/16;
+    lvlL>=seg*0.82 ? ( i>=13?gfx_set(1.0,0.32,0.28,0.96):i>=10?gfx_set(1.0,0.78,0.22,0.96):gfx_set(0.25,0.94,1.0,0.96); ) : gfx_set(0.09,0.19,0.25,0.55);
+    gfx_rect(vx(x+23+i*6.0),vy(y+20.5),vs(4.2),vs(3.6));
+    lvlR>=seg*0.82 ? ( i>=13?gfx_set(1.0,0.32,0.28,0.96):i>=10?gfx_set(1.0,0.78,0.22,0.96):gfx_set(0.25,0.94,1.0,0.96); ) : gfx_set(0.09,0.19,0.25,0.55);
+    gfx_rect(vx(x+23+i*6.0),vy(y+25.8),vs(4.2),vs(3.6));
+    i+=1;
+  );
+  gfx_set(0.45,0.70,0.82,0.72);
+  draw_centered_text(x+26,y+39,"-inf",7); draw_centered_text(x+110,y+39,"+12dB",7);
+
+  // Rotary knob on right of meter
+  kx=x+148; ky=y+25; kr=13; ang=-2.356+norm_val*4.712;
+  draw_soft_halo(kx,ky,kr-2,8,0.16,0.88,1.0,0.40);
+  gfx_set(0.08,0.15,0.21,0.95); gfx_arc(vx(kx),vy(ky),vs(kr+3.5),-2.356,2.356,1);
+  gfx_set(0.32,0.95,1.0,0.95);
+  norm_val>0.005 ? ( gfx_arc(vx(kx),vy(ky),vs(kr+3.2),-2.356,ang,1); gfx_arc(vx(kx),vy(ky),vs(kr+3.8),-2.356,ang,1); );
+  gfx_set(0.07,0.10,0.13,1.0); gfx_circle(vx(kx),vy(ky),vs(kr),1,1);
+  gfx_set(0.20,0.36,0.44,0.8); gfx_circle(vx(kx),vy(ky),vs(kr),0,1);
+  gfx_set(0.88,1.0,1.0,0.95);
+  gfx_line(vx(kx+sin(ang)*4),vy(ky-cos(ang)*4),vx(kx+sin(ang)*(kr-2)),vy(ky-cos(ang)*(kr-2)),1);
+
+  right_leds ? (
+    i=0; loop(4,
+      i==3 ? gfx_set(1.0,0.35,0.30,0.85) : i==2 ? gfx_set(1.0,0.75,0.22,0.85) : gfx_set(0.25,0.95,0.68,0.85);
+      gfx_circle(vx(x+178),vy(y+13+i*6.5),vs(1.9),1,1); i+=1;
+    );
+  );
+);
+
+function draw_btn(x, y, w, h, label, hover, cr, cg, cb) (
+  hover ? draw_soft_rrect_bloom(x,y,w,h,3,4,cr,cg,cb,0.45);
+  gfx_set(hover?0.14:0.085, hover?0.26:0.145, hover?0.33:0.19, 1.0); fill_rrect(x,y,w,h,3);
+  gfx_set(cr,cg,cb,hover?0.92:0.42); stroke_rrect(x,y,w,h,3);
+  gfx_set(0.84,0.96,1.0,0.95); draw_centered_text(x+w*0.5,y+h*0.5,label,4);
+);
+
+function draw_toggle(x, y, w, h, label, on, cr, cg, cb) (
+  on ? draw_soft_rrect_bloom(x,y,w,h,3,4,cr,cg,cb,0.45);
+  gfx_set(on?0.14:0.065, on?0.28:0.11, on?0.36:0.15, 1.0); fill_rrect(x,y,w,h,3);
+  gfx_set(cr,cg,cb,on?0.95:0.30); stroke_rrect(x,y,w,h,3);
+  gfx_set(on?0.92:0.58, on?0.99:0.72, 1.0, 0.95); draw_centered_text(x+w*0.5,y+h*0.5,label,4);
+);
+
+function draw_panel(x, y, w, h, cr, cg, cb, active) (
+  gfx_set(0.032,0.060,0.085,0.98); fill_rrect(x,y,w,h,8);
+  active ? draw_soft_rrect_bloom(x,y,w,h,8,7,cr,cg,cb,0.16);
+  gfx_set(cr,cg,cb,active?0.58:0.28); stroke_rrect(x,y,w,h,8);
+  draw_inner_glass_glow(x,y,w,h,8,16,cr,cg,cb,0.05);
+);
+
+function draw_badge(cx, cy, num, active) local(sr, sg, sb) (
+  gfx_set(0.04,0.08,0.11,0.98); gfx_circle(vx(cx),vy(cy),vs(8),1,1);
+  active ? (sr=0.35; sg=0.95; sb=1.0;) : (sr=0.22; sg=0.45; sb=0.52;);
+  gfx_set(sr,sg,sb,active?0.98:0.55); gfx_circle(vx(cx),vy(cy),vs(8),0,1);
+  sprintf(#badge_lbl,"%d",num+1);
+  gfx_set(active?0.88:0.55, active?0.99:0.70, 1.0, 0.95);
+  draw_centered_text(cx,cy,#badge_lbl,4);
+);
+
+function draw_hmeter(x, y, w, h, lvl, cr, cg, cb) local(i, seg, sw) (
+  gfx_set(0.025,0.05,0.08,0.96); fill_rrect(x,y,w,h,2);
+  sw=(w-6)/12; i=0;
+  loop(12,
+    seg=(i+1)/12;
+    lvl>=seg*0.80 ? gfx_set(cr,cg,cb,0.95) : gfx_set(0.09,0.19,0.25,0.55);
+    gfx_rect(vx(x+3+i*sw),vy(y+1.8),vs(max(1,sw-1.8)),vs(h-3.6));
+    i+=1;
+  );
+);
+
+function draw_vfader(x, y, w, h, val, label, val_txt, cr, cg, cb) local(ky) (
+  gfx_set(cr,cg,cb,0.92); draw_centered_text(x+w*0.5,y-22,label,7);
+  gfx_set(0.68,0.90,0.98,0.88); draw_centered_text(x+w*0.5,y-10,val_txt,7);
+  gfx_set(0.025,0.048,0.068,0.98); fill_rrect(x,y,w,h,4);
+  gfx_set(0.16,0.34,0.42,0.55); stroke_rrect(x,y,w,h,4);
+  ky=y+h-7-val*(h-14);
+  gfx_set(cr,cg,cb,0.38); fill_rrect(x+2,ky,w-4,y+h-5-ky,2);
+  gfx_set(cr,cg,cb,0.90); gfx_rect(vx(x+1),vy(ky-1.0),vs(w-2),vs(2));
+  gfx_set(0.76,0.94,1.0,0.94); fill_rrect(x-4,ky-4,w+8,8,2.5);
+  gfx_set(cr,cg,cb,0.95); stroke_rrect(x-4,ky-4,w+8,8,2.5);
+  gfx_set(0.06,0.10,0.14,0.9); gfx_line(vx(x-2),vy(ky),vx(x+w+2),vy(ky));
+);
+
+function draw_hcrossfader(x, y, w, h, val, crA, cgA, cbA, crB, cgB, cbB) local(kx) (
+  gfx_set(0.025,0.048,0.068,0.98); fill_rrect(x,y,w,h,4);
+  gfx_set(0.16,0.34,0.42,0.65); stroke_rrect(x,y,w,h,4);
+  gfx_gradrect(vx(x+2),vy(y+2),vs(w-4),vs(h-4), crA,cgA,cbA,0.35, (crB-crA)/vs(w-4),(cgB-cgA)/vs(w-4),(cbB-cbA)/vs(w-4),0, 0,0,0,0);
+  gfx_set(0.35,0.65,0.75,0.5); gfx_line(vx(x+w*0.5),vy(y-2),vx(x+w*0.5),vy(y+h+2));
+  kx=x+7+val*(w-14);
+  gfx_set(0.80,0.96,1.0,0.95); fill_rrect(kx-4,y-3,8,h+6,2.5);
+  gfx_set(0.28,0.92,1.0,0.95); stroke_rrect(kx-4,y-3,8,h+6,2.5);
+  gfx_set(0.06,0.10,0.14,0.9); gfx_line(vx(kx),vy(y-1),vx(kx),vy(y+h+1));
+);
+
+function draw_stereo_fan(x, y, w, h, width, lvlA, lvlB, active)
+  local(cx, by, i, max_hw, hwA, hwB, top_yA, top_yB, xLA, xRA, xLB, xRB) (
+  gfx_set(0.022,0.044,0.064,0.98); fill_rrect(x,y,w,h,6);
+  gfx_set(0.16,0.36,0.46,0.55); stroke_rrect(x,y,w,h,6);
+  cx=x+w*0.5; by=y+h-14;
+
+  // Subtle straight perspective grid lines & center vertical axis
+  gfx_set(0.10,0.24,0.32,0.40);
+  i=1; loop(4, gfx_line(vx(x+6),vy(y+i*(h/5)),vx(x+w-6),vy(y+i*(h/5))); i+=1; );
+  gfx_line(vx(cx),vy(y+8),vx(cx),vy(by));
+
+  max_hw=w*0.5-10;
+  hwB=7+clamp(width,0,1)*(max_hw-7);
+  hwA=3.5+clamp(width,0,1)*(max_hw*0.74-3.5);
+  top_yB=by-(h*0.67+clamp(lvlB,0,0.25)*18);
+  top_yA=by-(h*0.53+clamp(lvlA,0,0.25)*18);
+  xLB=cx-hwB; xRB=cx+hwB;
+  xLA=cx-hwA; xRA=cx+hwA;
+
+  // Outer Violet Triangle (Path B)
+  gfx_mode=1;
+  gfx_set(0.68,0.30,1.0,active?0.24:0.08);
+  gfx_triangle(vx(cx),vy(by), vx(xLB),vy(top_yB), vx(xRB),vy(top_yB));
+  gfx_mode=0;
+  gfx_set(0.82,0.48,1.0,active?0.90:0.40);
+  gfx_line(vx(cx),vy(by),vx(xLB),vy(top_yB),1);
+  gfx_line(vx(cx),vy(by),vx(xRB),vy(top_yB),1);
+  gfx_line(vx(xLB),vy(top_yB),vx(xRB),vy(top_yB),1);
+
+  // Inner Cyan Triangle (Path A)
+  gfx_mode=1;
+  gfx_set(0.16,0.88,1.0,active?0.28:0.10);
+  gfx_triangle(vx(cx),vy(by), vx(xLA),vy(top_yA), vx(xRA),vy(top_yA));
+  gfx_mode=0;
+  gfx_set(0.30,0.88,1.0,active?0.30:0.12);
+  gfx_line(vx(cx),vy(by),vx(cx-hwA*0.5),vy(top_yA),1);
+  gfx_line(vx(cx),vy(by),vx(cx+hwA*0.5),vy(top_yA),1);
+  gfx_set(0.36,0.95,1.0,active?0.96:0.45);
+  gfx_line(vx(cx),vy(by),vx(xLA),vy(top_yA),1);
+  gfx_line(vx(cx),vy(by),vx(xRA),vy(top_yA),1);
+  gfx_line(vx(xLA),vy(top_yA),vx(xRA),vy(top_yA),1);
+
+  draw_glow_circle(cx,by,2.6,0.45,0.96,1.0,active?0.92:0.45);
+);
+
+function pan_val_str(v, out_str) (
+  (v-0.5)*200 > 0.5 ? sprintf(out_str,"R%.0f",(v-0.5)*200)
+  : (v-0.5)*200 < -0.5 ? sprintf(out_str,"L%.0f",(0.5-v)*200)
+  : strcpy(out_str,"C");
+);
+
+function fader_val_str(v, out_str) (
+  v<=0.004 ? strcpy(out_str,"-inf")
+  : v<=0.8 ? sprintf(out_str,"%.1f dB",40*log(v/0.8)/log(10))
+  : sprintf(out_str,"+%.1f dB",(v-0.8)*45);
+);
+
+function open_rename_modal(idx, ret_menu) local(u, ubase, nlen) (
+  rename_slot_idx=clamp(idx,0,9); rename_return_menu=ret_menu;
+  u=rename_slot_idx; ubase=USER_PRESET_BASE+u*PRESET_STRIDE;
+  nlen=clamp(floor(ubase[160]),0,28);
+  nlen>0 ? get_preset_raw_name(u,#rename_buf) : strcpy(#rename_buf,"");
+  while (gfx_getchar()>0) ( 0; );
+  ui_preset_menu=0; ui_modal_open=0; ui_rename_open=1;
+);
+
+// Cache static background chassis into offscreen buffer 1 on resize
+function render_static_chassis() local(i, iy, hy0, hy1, ht, hdy, hrad, hinset, bt_lw, bt_lh, ne_lw, ne_lh, bt_lw_v, ne_lw_v, disc_r, disc_gap, bt_tot_v, bt_start_v, disc_cx, ne_start_v, bt_x1, bt_y1, bt_x2, bt_y2) (
+  gfx_dest=1; gfx_mode=0;
+  gfx_set(0.012,0.022,0.034,1.0); gfx_rect(0,0,ui_w,ui_h);
+  gfx_set(0.042,0.070,0.098,1.0); fill_rrect(4,4,1272,712,10);
+
+  // Studio depth gradient on main board
+  gfx_gradrect(vx(8),vy(60),vs(1264),vs(444), 0.025,0.045,0.068,1.0, 0,0,0,0, 0.00001,0.00002,0.00003,0);
+  // Subtle dark grid
+  gfx_set(0.09,0.22,0.29,0.13);
+  i=0; loop(20, gfx_line(vx(12+i*64),vy(62),vx(12+i*64),vy(502)); i+=1; );
+  i=0; loop(7, gfx_line(vx(8),vy(104+i*58),vx(1272),vy(104+i*58)); i+=1; );
+
+  // Top Header Metallic Bezel (clipped cleanly to r=8 rounded top corners so edges stay flush)
+  hy0=floor(vy(6)); hy1=floor(vy(60)); hrad=vs(8);
+  iy=hy0;
+  loop(hy1-hy0,
+    ht=clamp(((iy+0.5)-vy(6))/max(1,vs(54)),0,1);
+    hdy=vy(14)-(iy+0.5);
+    hinset=hdy>0 ? max(0,hrad-sqrt(max(0,hrad*hrad-hdy*hdy))) : 0;
+    gfx_set(0.11-ht*0.045, 0.15-ht*0.060, 0.19-ht*0.070, 1.0);
+    gfx_rect(vx(6)+hinset, iy, vs(1268)-2*hinset, 1);
+    iy+=1;
+  );
+  gfx_set(0.16,0.38,0.48,0.45); gfx_line(vx(7),vy(60),vx(1273),vy(60));
+  gfx_set(0.45,0.97,1.0,1.0); gfx_setfont(1); gfx_x=vx(24); gfx_y=vy(13); gfx_drawstr("SplitBoard MultiFX");
+  gfx_set(0.44,0.78,0.88,0.90); gfx_setfont(3); gfx_x=vx(25); gfx_y=vy(36); gfx_drawstr("VERSION 2.1");
+
+  // Precision double-bevel outer chassis frame
+  draw_sdf_rrect_stroke(3.5,3.5,1273,713,10.5,1.1, 0.010,0.018,0.028, 0.92);
+  draw_sdf_rrect_stroke(4.5,4.5,1271,711,10.0,1.35, 0.20,0.54,0.68, 0.88);
+  draw_sdf_rrect_stroke(6.5,6.5,1267,707,8.0,0.85, 0.14,0.36,0.46, 0.36);
+
+  // Center Chamfered Trapezoid Medallion for BTONE
+  gfx_set(0.055,0.080,0.105,1.0);
+  gfx_triangle(vx(494),vy(6), vx(786),vy(6), vx(758),vy(65));
+  gfx_triangle(vx(494),vy(6), vx(758),vy(65), vx(522),vy(65));
+  gfx_set(0.18,0.46,0.58,0.75);
+  gfx_line(vx(494),vy(6),vx(522),vy(65)); gfx_line(vx(522),vy(65),vx(758),vy(65)); gfx_line(vx(758),vy(65),vx(786),vy(6));
+
+  // Glowing Cyan Angled Slash Light Bars on Medallion Sides
+  draw_soft_halo(512,35,3,16,0.18,0.92,1.0,0.80);
+  draw_soft_halo(768,35,3,16,0.18,0.92,1.0,0.80);
+  gfx_set(0.45,0.98,1.0,0.98);
+  gfx_triangle(vx(501),vy(14), vx(508),vy(14), vx(523),vy(55));
+  gfx_triangle(vx(501),vy(14), vx(523),vy(55), vx(516),vy(55));
+  gfx_triangle(vx(772),vy(14), vx(779),vy(14), vx(764),vy(55));
+  gfx_triangle(vx(772),vy(14), vx(764),vy(55), vx(757),vy(55));
+
+  // BTONE Logo + Tron Disc inside Medallion
+  gfx_setfont(6);
+  gfx_measurestr("BT",bt_lw,bt_lh); gfx_measurestr("NE",ne_lw,ne_lh);
+  bt_lw_v=bt_lw/sc; ne_lw_v=ne_lw/sc; disc_r=14.2; disc_gap=2.8;
+  bt_tot_v=bt_lw_v+disc_gap+disc_r*2+disc_gap+ne_lw_v;
+  bt_start_v=640-bt_tot_v*0.5;
+  disc_cx=bt_start_v+bt_lw_v+disc_gap+disc_r;
+  ne_start_v=disc_cx+disc_r+disc_gap;
+  draw_soft_halo(bt_start_v+bt_lw_v*0.5,33,4,26,1.0,0.46,0.04,0.50);
+  draw_soft_halo(ne_start_v+ne_lw_v*0.5,33,4,26,1.0,0.46,0.04,0.50);
+  bt_x1=vx(bt_start_v); bt_y1=vy(33)-bt_lh*0.5;
+  bt_x2=vx(ne_start_v); bt_y2=vy(33)-ne_lh*0.5;
+  gfx_mode=1; gfx_set(1.0,0.48,0.04,0.28);
+  gfx_x=bt_x1-vs(1.2); gfx_y=bt_y1; gfx_drawstr("BT"); gfx_x=bt_x1+vs(1.2); gfx_y=bt_y1; gfx_drawstr("BT");
+  gfx_x=bt_x2-vs(1.2); gfx_y=bt_y2; gfx_drawstr("NE"); gfx_x=bt_x2+vs(1.2); gfx_y=bt_y2; gfx_drawstr("NE");
+  gfx_mode=0;
+  gfx_set(1.0,0.82,0.18,1.0); gfx_x=bt_x1; gfx_y=bt_y1; gfx_drawstr("BT"); gfx_x=bt_x2; gfx_y=bt_y2; gfx_drawstr("NE");
+  gfx_mode=1; gfx_set(1.0,0.95,0.55,0.30); gfx_x=bt_x1; gfx_y=bt_y1; gfx_drawstr("BT"); gfx_x=bt_x2; gfx_y=bt_y2; gfx_drawstr("NE");
+  gfx_mode=0;
+  draw_tron_disc(disc_cx,33,disc_r);
+
+  // Serial Pre-FX Chain Bracket Header
+  gfx_set(0.32,0.68,0.80,0.55);
+  gfx_line(vx(66),vy(110),vx(200),vy(110)); gfx_line(vx(66),vy(110),vx(66),vy(117));
+  gfx_line(vx(348),vy(110),vx(482),vy(110)); gfx_line(vx(482),vy(110),vx(482),vy(117));
+  gfx_set(0.55,0.88,0.98,0.90); draw_centered_text(274,110,"SERIAL PRE-FX CHAIN",3);
+);
+
+// ===================== V2 MAIN UI =====================
+gfx_clear = -1;
+
+(gfx_w > 0 && gfx_h > 0) ? (
+  ui_w=gfx_w; ui_h=gfx_h; sc=min(ui_w/1280,ui_h/720);
+  ox=(ui_w-1280*sc)*0.5; oy=(ui_h-720*sc)*0.5;
+  mx=(mouse_x-ox)/sc; my=(mouse_y-oy)/sc;
+
+  (ui_w!=prev_gfx_w || ui_h!=prev_gfx_h) ? (
+    prev_gfx_w=ui_w; prev_gfx_h=ui_h;
+    gfx_setimgdim(0,ui_w,ui_h); gfx_setimgdim(1,ui_w,ui_h);
+    gfx_setfont(1,"Arial",max(11,floor(16*sc)),'b');
+    gfx_setfont(2,"Arial",max(9,floor(12*sc)),'b');
+    gfx_setfont(3,"Arial",max(8,floor(10.5*sc)),0);
+    gfx_setfont(4,"Arial",max(7,floor(9*sc)),'b');
+    gfx_setfont(5,"Arial",max(18,floor(34*sc)),'b');
+    gfx_setfont(6,"Arial",max(15,floor(30*sc)),'b');
+    gfx_setfont(7,"Arial",max(7,floor(8.2*sc)),'b');
+    render_static_chassis();
+  );
+
+  rb=ROUTE_BASE; rd=ROUTE_DSP_BASE;
+  gfx_dest=0; gfx_mode=0; gfx_set(1,1,1,1); gfx_x=0; gfx_y=0; gfx_blit(1,1,0);
+
+  // ================= TOP METERS & KNOBS =================
+  draw_io_meter(854,8,"INPUT",in_gain_norm,meter_in_L,meter_in_R,0);
+  draw_io_meter(1058,8,"OUTPUT",out_gain_norm,meter_out_L,meter_out_R,1);
+
+  ui_save_flash>0 ? ui_save_flash-=1;
+
+  // ================= SIGNAL PATH ACTIVITY =================
+  ui_a_on=0; ui_s=10; loop(4, ui_cfg=SLOT_CFG_BASE+ui_s*SLOT_CFG_STRIDE; (ui_cfg[0]>0&&ui_cfg[1]==0)?ui_a_on=1; ui_s+=1;);
+  ui_b_on=0; ui_s=14; loop(4, ui_cfg=SLOT_CFG_BASE+ui_s*SLOT_CFG_STRIDE; (ui_cfg[0]>0&&ui_cfg[1]==0)?ui_b_on=1; ui_s+=1;);
+  ui_bus=slider3<0.5;
+
+  // ================= SIGNAL CABLES (ROUNDED + ARROWS) =================
+  // IN -> Row 1
+  gfx_set(0.55,0.92,1.0,0.90); draw_centered_text(22,194,"IN",4);
+  draw_cable_h(34,53,194,0.18,0.88,1.0,ui_bus);
+  draw_arrow_r(58,194,5.5,0.28,0.95,1.0,ui_bus);
+
+  // Inter-slot cables Row 1 & Row 2
+  ui_s=0; loop(4,
+    ui_x=60+ui_s*88+72;
+    draw_cable_h(ui_x+2,ui_x+11,194,0.18,0.88,1.0,ui_bus);
+    draw_arrow_r(ui_x+15,194,4.4,0.28,0.95,1.0,ui_bus);
+    draw_cable_h(ui_x+2,ui_x+11,344,0.18,0.88,1.0,ui_bus);
+    draw_arrow_r(ui_x+15,344,4.4,0.28,0.95,1.0,ui_bus);
+    ui_s+=1;
+  );
+
+  // Row 1 Out (485,194) -> Return Corridor (y=266) -> Row 2 In (58,344)
+  draw_cable_h(485,490,194,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(490,206,12,0,$pi*0.5,0.18,0.88,1.0,ui_bus);
+  draw_cable_v(502,206,254,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(490,254,12,$pi*0.5,$pi,0.18,0.88,1.0,ui_bus);
+  draw_cable_h(48,490,266,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(48,278,12,1.5*$pi,2*$pi,0.18,0.88,1.0,ui_bus);
+  draw_cable_v(36,278,332,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(48,332,12,$pi,1.5*$pi,0.18,0.88,1.0,ui_bus);
+  draw_cable_h(48,53,344,0.18,0.88,1.0,ui_bus);
+  draw_arrow_r(58,344,5.5,0.28,0.95,1.0,ui_bus);
+
+  // Row 2 Out (485,344) -> Split Box (518,301)
+  draw_cable_h(485,492,344,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(492,334,10,$pi*0.5,$pi,0.18,0.88,1.0,ui_bus);
+  draw_cable_v(502,311,334,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(512,311,10,1.5*$pi,2*$pi,0.18,0.88,1.0,ui_bus);
+  draw_cable_h(512,514,301,0.18,0.88,1.0,ui_bus);
+  draw_arrow_r(518,301,4.8,0.28,0.95,1.0,ui_bus);
+
+  // Split -> Path A (620,214) & Path B (620,396)
+  draw_cable_v(555,226,248,0.18,0.88,1.0,ui_bus);
+  draw_cable_arc(567,226,12,1.5*$pi,2*$pi,0.18,0.88,1.0,ui_bus);
+  draw_cable_h(567,613,214,0.18,0.88,1.0,ui_bus);
+  draw_arrow_r(619,214,5.5,0.28,0.95,1.0,ui_bus);
+
+  draw_cable_v(555,354,384,0.72,0.34,1.0,ui_bus);
+  draw_cable_arc(567,384,12,$pi,1.5*$pi,0.72,0.34,1.0,ui_bus);
+  draw_cable_h(567,613,396,0.72,0.34,1.0,ui_bus);
+  draw_arrow_r(619,396,5.5,0.82,0.48,1.0,ui_bus);
+
+  // ================= PATH A & B ENCLOSURES =================
+  draw_panel(620,134,428,160,0.20,0.86,1.0,ui_a_on&&ui_bus);
+  draw_panel(620,316,428,160,0.78,0.42,1.0,ui_b_on&&ui_bus);
+
+  // Centered Header Pills breaking top enclosure border
+  gfx_set(0.038,0.080,0.115,0.98); fill_rrect(688,123,292,22,5);
+  gfx_set(0.24,0.88,1.0,0.85); stroke_rrect(688,123,292,22,5);
+  gfx_set(0.55,0.96,1.0,0.98); draw_centered_text(834,134,"PATH A: DRY / MODULATION (DRY / MOD)",4);
+
+  gfx_set(0.060,0.045,0.105,0.98); fill_rrect(682,305,304,22,5);
+  gfx_set(0.78,0.44,1.0,0.85); stroke_rrect(682,305,304,22,5);
+  gfx_set(0.88,0.72,1.0,0.98); draw_centered_text(834,316,"PATH B: PARALLEL STEREO AMBIENCE (WET)",4);
+
+  // Inter-slot cables inside Path A & Path B
+  ui_s=0; loop(3,
+    ui_x=636+ui_s*84+70;
+    draw_cable_h(ui_x+2,ui_x+10,208,0.18,0.88,1.0,ui_a_on&&ui_bus);
+    draw_arrow_r(ui_x+13.5,208,4.0,0.28,0.95,1.0,ui_a_on&&ui_bus);
+    draw_cable_h(ui_x+2,ui_x+10,390,0.72,0.34,1.0,ui_b_on&&ui_bus);
+    draw_arrow_r(ui_x+13.5,390,4.0,0.82,0.48,1.0,ui_b_on&&ui_bus);
+    ui_s+=1;
+  );
+
+  // Path Pan Knobs & Activity Meters
+  pan_val_str(rb[1],#pan_a); pan_val_str(rb[3],#pan_b);
+  gfx_set(0.60,0.90,1.0,0.88); draw_centered_text(1010,162,"PATH A LEVEL",7);
+  draw_neon_knob(1010,214,15,rb[1],"PAN",#pan_a,ui_a_on&&ui_bus);
+  draw_hmeter(978,266,64,7,meter_a*(ui_bus?1:0),0.25,0.95,1.0);
+
+  gfx_set(0.84,0.65,1.0,0.88); draw_centered_text(1010,344,"PATH B LEVEL",7);
+  draw_neon_knob(1010,396,15,rb[3],"PAN",#pan_b,ui_b_on&&ui_bus);
+  draw_hmeter(978,448,64,7,meter_b*(ui_bus?1:0),0.80,0.45,1.0);
+
+  // Path A & B -> Mixer cables
+  draw_cable_h(1048,1062,214,0.18,0.88,1.0,ui_a_on&&ui_bus);
+  draw_arrow_r(1067,214,5,0.28,0.95,1.0,ui_a_on&&ui_bus);
+  draw_cable_h(1048,1062,396,0.72,0.34,1.0,ui_b_on&&ui_bus);
+  draw_arrow_r(1067,396,5,0.82,0.48,1.0,ui_b_on&&ui_bus);
+
+  // ================= SPLIT / ROUTING BOX =================
+  draw_soft_rrect_bloom(518,248,74,106,8,8,0.18,0.88,1.0,0.35);
+  gfx_set(0.042,0.080,0.115,0.99); fill_rrect(518,248,74,106,8);
+  gfx_set(0.26,0.84,0.98,0.78); stroke_rrect(518,248,74,106,8);
+  gfx_set(0.55,0.96,1.0,0.95); draw_centered_text(555,264,"SPLIT /",4); draw_centered_text(555,277,"ROUTING",4);
+  // Crisp Y-splitter S-curves
+  draw_cable_h(527,539,314,0.22,0.92,1.0,ui_bus);
+  draw_cable_arc(539,305,9,$pi*0.5,$pi,0.22,0.92,1.0,ui_bus);
+  draw_cable_arc(557,305,9,1.5*$pi,2*$pi,0.22,0.92,1.0,ui_bus);
+  draw_cable_h(557,573,296,0.22,0.92,1.0,ui_bus);
+  draw_arrow_r(579,296,5,0.32,0.96,1.0,ui_bus);
+
+  draw_cable_arc(539,323,9,0,$pi*0.5,0.75,0.38,1.0,ui_bus);
+  draw_cable_arc(557,323,9,$pi,1.5*$pi,0.75,0.38,1.0,ui_bus);
+  draw_cable_h(557,573,332,0.75,0.38,1.0,ui_bus);
+  draw_arrow_r(579,332,5,0.85,0.52,1.0,ui_bus);
+
+  // ================= MIXER CONSOLE =================
+  draw_panel(1068,122,156,360,0.26,0.84,1.0,1);
+  gfx_set(0.52,0.95,1.0,0.95);
+  draw_centered_text(1146,135,"PARALLEL",4);
+  draw_centered_text(1146,148,"MERGE & BLEND",4);
+  draw_centered_text(1146,161,"(MIXER)",7);
+
+  fader_val_str(rb[0],#fa); fader_val_str(rb[2],#fb);
+  draw_vfader(1100,204,10,88,rb[0],"PATH A",#fa,0.25,0.95,1.0);
+  draw_vfader(1182,204,10,88,rb[2],"PATH B",#fb,0.80,0.45,1.0);
+  // Center calibrated dB tick scale
+  gfx_set(0.45,0.72,0.84,0.65);
+  draw_centered_text(1146,208,"+0",7); draw_centered_text(1146,248,"0",7); draw_centered_text(1146,288,"-∞",7);
+  ui_i=0; loop(9, gfx_line(vx(1134),vy(208+ui_i*10),vx(1139),vy(208+ui_i*10)); gfx_line(vx(1153),vy(208+ui_i*10),vx(1158),vy(208+ui_i*10)); ui_i+=1; );
+
+  gfx_set(0.64,0.88,0.96,0.88); draw_centered_text(1146,310,"CROSSFADE / BLEND",7);
+  draw_hcrossfader(1088,320,116,10,rb[4],0.22,0.90,1.0,0.80,0.42,1.0);
+  sprintf(#spr_str,"%.0f%%",rb[5]*100);
+  draw_neon_knob(1146,386,15,rb[5],"STEREO SPREAD",#spr_str,1);
+  ui_ph=rb[6]>=0.5;
+  draw_toggle(1086,444,120,24,ui_ph?"PHASE INVERT: ON":"PHASE INVERT",ui_ph,1.0,0.55,0.30);
+
+  // OUT cable
+  draw_cable_h(1224,1244,302,0.18,0.88,1.0,ui_bus);
+  draw_arrow_r(1250,302,5.5,0.32,0.96,1.0,ui_bus);
+  gfx_set(0.55,0.96,1.0,0.95); draw_centered_text(1264,302,"OUT",4);
+
+  // ================= 18 PEDAL / AMP / CAB SLOTS =================
+  ui_s=0;
+  loop(NUM_SLOTS,
+    ui_s<5 ? (ui_sx=60+ui_s*88; ui_sy=148; ui_pw=72; ui_ac=0)
+    : ui_s<10 ? (ui_sx=60+(ui_s-5)*88; ui_sy=298; ui_pw=72; ui_ac=0)
+    : ui_s<14 ? (ui_sx=636+(ui_s-10)*84; ui_sy=162; ui_pw=70; ui_ac=1)
+    : (ui_sx=636+(ui_s-14)*84; ui_sy=344; ui_pw=70; ui_ac=2);
+
+    ui_cfg=SLOT_CFG_BASE+ui_s*SLOT_CFG_STRIDE; ui_fx=ui_cfg[0]; ui_byp=ui_cfg[1];
+    ui_sel=(ui_s==sel_slot); ui_act=(ui_fx>0&&ui_byp==0);
+
+    draw_pedal_card(ui_s,ui_fx,ui_sx,ui_sy,ui_pw,92,ui_sel,ui_act,ui_ac);
+    ui_ac==0 ? draw_badge(ui_sx+ui_pw*0.5,ui_sy-13,ui_s,ui_act);
+    ui_fx>0 ? (
+      get_fx_short_name(ui_fx,#fx_lbl);
+      gfx_set(ui_act?0.78:0.42,ui_act?0.92:0.52,ui_act?1.0:0.60,0.92);
+      draw_centered_text(ui_sx+ui_pw*0.5,ui_sy+102,#fx_lbl,7);
+    );
+    ui_s+=1;
+  );
+
+  // ================= INSPECTOR =================
+  ui_cfg_sel=SLOT_CFG_BASE+sel_slot*SLOT_CFG_STRIDE;
+  ui_sel_fx=ui_cfg_sel[0]; ui_sel_byp=ui_cfg_sel[1];
+  ui_led_on=(ui_sel_fx>0&&ui_sel_byp==0);
+  ui_path=get_slot_path(sel_slot);
+  ui_path==2 ? (ui_pr=0.82;ui_pg=0.45;ui_pb=1.0;) : (ui_pr=0.25;ui_pg=0.92;ui_pb=1.0;);
+  get_fx_short_name(ui_sel_fx,#sel_name);
+  ui_path==0 ? strcpy(#path_lbl,"SERIAL") : ui_path==1 ? strcpy(#path_lbl,"PATH A") : strcpy(#path_lbl,"PATH B");
+  sprintf(#insp_hdr,"CONTROL PANEL INSPECTOR  —  %s  [%s]",#sel_name,#path_lbl);
+
+  draw_panel(16,508,750,176,ui_pr,ui_pg,ui_pb,1);
+  gfx_set(ui_pr,ui_pg,ui_pb,0.96); gfx_setfont(4); gfx_x=vx(28); gfx_y=vy(518); gfx_drawstr(#insp_hdr);
+  draw_btn(562,514,60,20,ui_sel_byp>=0.5?"BYPASS ON":"BYPASS",hit_rect(562,514,60,20),1.0,0.50,0.38);
+  draw_btn(628,514,74,20,"CHANGE FX",hit_rect(628,514,74,20),0.25,0.90,1.0);
+  draw_btn(708,514,48,20,"REMOVE",hit_rect(708,514,48,20),1.0,0.42,0.38);
+  gfx_set(0.16,0.40,0.50,0.50); gfx_line(vx(24),vy(539),vx(758),vy(539));
+
+  ui_n_params=get_fx_param_count(ui_sel_fx);
+  ui_sel_fx==FX_TUNER ? (
+    ui_tdsp=SLOT_DSP_BASE+sel_slot*SLOT_DSP_STRIDE;
+    ui_tvalid=ui_tdsp[65]; ui_tfreq=ui_tdsp[61]; ui_tnote=ui_tdsp[62]; ui_tcents=clamp(ui_tdsp[63],-50,50);
+    format_param_val(FX_TUNER,0,ui_cfg_sel[2],#tkval);
+    draw_neon_knob(148,616,28,ui_cfg_sel[2],"OUTPUT MUTE",#tkval,ui_led_on);
+    gfx_set(0.025,0.052,0.080,0.98); fill_rrect(290,548,440,124,8);
+    gfx_set(0.22,0.78,0.94,0.58); stroke_rrect(290,548,440,124,8);
+    ui_tvalid && ui_led_on ? (
+      get_note_name(ui_tnote,#tn_str);
+      ui_in_tune=(abs(ui_tcents)<=4.0);
+      ui_in_tune ? draw_soft_halo(510,584,12,28,0.18,0.98,0.65,0.75) : draw_soft_halo(510,584,12,24,0.15,0.88,1.0,0.55);
+      gfx_set(ui_in_tune?0.35:0.55,ui_in_tune?1.0:0.96,ui_in_tune?0.72:1.0,1.0);
+      draw_centered_text(510,582,#tn_str,5);
+      sprintf(#tf_str,"%.1f Hz   (%+.0f cents)",ui_tfreq,ui_tcents);
+      gfx_set(0.70,0.94,1.0,0.90); draw_centered_text(510,616,#tf_str,3);
+    ) : (
+      gfx_set(0.35,0.65,0.78,0.60); draw_centered_text(510,584,"--",5);
+      gfx_set(0.45,0.72,0.84,0.60); draw_centered_text(510,616,"PLAY A NOTE TO TUNE",3);
+    );
+    gfx_set(0.12,0.28,0.36,0.70); gfx_rect(vx(360),vy(648),vs(300),vs(3));
+    ui_ti=0; loop(11, ui_tx=360+ui_ti*30; gfx_line(vx(ui_tx),vy(644),vx(ui_tx),vy(656)); ui_ti+=1; );
+    gfx_set(0.25,0.98,0.68,0.90); gfx_line(vx(510),vy(640),vx(510),vy(660));
+    gfx_set(0.55,0.85,0.95,0.80);
+    draw_centered_text(360,668,"-50",7); draw_centered_text(510,668,"0",7); draw_centered_text(660,668,"+50",7);
+    ui_tvalid && ui_led_on ? (
+      ui_nx=510+(ui_tcents/50)*150;
+      ui_in_tune ? draw_glow_circle(ui_nx,649,5,0.22,1.0,0.65,1.0) : draw_glow_circle(ui_nx,649,4.5,0.25,0.94,1.0,0.95);
+    );
+  ) : ui_n_params==0 ? (
+    gfx_set(0.48,0.82,0.95,0.78); draw_centered_text(391,594,"EMPTY SLOT — CLICK TO ADD AN EFFECT, AMP OR CABINET",2);
+    draw_soft_rrect_bloom(321,626,140,30,6,8,0.15,0.90,1.0,0.45);
+    gfx_set(0.10,0.22,0.28,0.95); fill_rrect(321,626,140,30,6);
+    gfx_set(0.28,0.94,1.0,0.85); stroke_rrect(321,626,140,30,6);
+    gfx_set(0.85,0.99,1.0,1.0); draw_centered_text(391,641,"+ ADD MODULE",2);
+  ) : (
+    ui_kr=ui_n_params<=3?31:ui_n_params==4?29:ui_n_params==5?28:26;
+    ui_span=ui_n_params<=3?430:ui_n_params==4?510:ui_n_params==5?570:620;
+    ui_kstep=ui_n_params==1?0:ui_span/(ui_n_params-1);
+    ui_kstart=391-ui_span*0.5; ui_k=0;
+    loop(ui_n_params,
+      ui_kcx=ui_kstart+ui_k*ui_kstep; ui_pval=ui_cfg_sel[2+ui_k];
+      get_fx_param_label(ui_sel_fx,ui_k,#klbl); format_param_val(ui_sel_fx,ui_k,ui_pval,#kval);
+      draw_neon_knob(ui_kcx,614,ui_kr,ui_pval,#klbl,#kval,ui_led_on);
+      ui_k+=1;
+    );
+  );
+
+  // ================= PARALLEL BLEND UTILITY =================
+  draw_panel(778,508,486,176,0.28,0.78,1.0,1);
+  gfx_set(0.55,0.94,1.0,0.95); draw_centered_text(1021,520,"PARALLEL BLEND UTILITY",3);
+  draw_stereo_fan(792,542,156,126,rb[5],meter_a*(ui_bus?1:0),meter_b*(ui_bus?1:0),ui_bus);
+
+  gfx_set(0.64,0.88,0.98,0.88); draw_centered_text(986,544,"BLEND",7);
+  gfx_set(0.32,0.92,1.0,0.82); draw_centered_text(986,556,"PATH A",7);
+  gfx_set(0.025,0.048,0.068,0.98); fill_rrect(980,566,12,86,4);
+  gfx_set(0.16,0.34,0.42,0.55); stroke_rrect(980,566,12,86,4);
+  ui_bky=566+86-7-rb[4]*(86-14);
+  gfx_set(0.28,0.88,1.0,0.35); fill_rrect(982,ui_bky,8,566+86-5-ui_bky,2);
+  gfx_set(0.78,0.95,1.0,0.94); fill_rrect(976,ui_bky-4,20,8,2.5);
+  gfx_set(0.28,0.92,1.0,0.95); stroke_rrect(976,ui_bky-4,20,8,2.5);
+  gfx_set(0.80,0.55,1.0,0.82); draw_centered_text(986,664,"PATH B",7);
+
+  gfx_set(0.64,0.88,0.98,0.88); draw_centered_text(1071,546,"FREQ CUT",7);
+  draw_toggle(1032,562,78,24,"   HIGH",rb[8]<0.5,0.30,0.90,1.0);
+  // High-pass / full icon
+  gfx_set(0.55,0.95,1.0,rb[8]<0.5?0.95:0.45);
+  gfx_line(vx(1039),vy(578),vx(1045),vy(570)); gfx_line(vx(1045),vy(570),vx(1053),vy(570));
+  draw_toggle(1032,592,78,24,"   LOW",rb[8]>=0.5,0.30,0.90,1.0);
+  // Low-pass icon
+  gfx_set(0.55,0.95,1.0,rb[8]>=0.5?0.95:0.45);
+  gfx_line(vx(1039),vy(600),vx(1047),vy(600)); gfx_line(vx(1047),vy(600),vx(1053),vy(608));
+  gfx_set(0.48,0.74,0.86,0.78);
+  draw_centered_text(1071,632,"Low-pass parallel",7); draw_centered_text(1071,644,"reverb path",7);
+
+  gfx_set(0.64,0.88,0.98,0.88); draw_centered_text(1192,544,"COMPRESSOR",7);
+  gfx_set(0.64,0.88,0.98,0.88); draw_centered_text(1192,556,"/ DUCK",7);
+  sprintf(#dk_str,"%.0f%%",rb[7]*100);
+  draw_neon_knob(1192,606,19,rb[7],"",#dk_str,1);
+  gfx_set(0.48,0.74,0.86,0.75);
+  draw_centered_text(1192,654,"Ducking parallel reverb",7);
+  draw_centered_text(1192,665,"when guitar plays",7);
+
+  // ================= BOTTOM BAR =================
+  gfx_set(0.052,0.082,0.110,1.0); fill_rrect(8,688,1264,23,5);
+  gfx_set(0.13,0.33,0.42,0.40); gfx_line(vx(8),vy(688),vx(1272),vy(688));
+  draw_btn(18,692,54,18,"LOAD",hit_rect(18,692,54,18),0.25,0.90,1.0);
+  draw_btn(78,692,54,18,ui_save_flash>0?"SAVED!":"SAVE",hit_rect(78,692,54,18),0.25,0.90,1.0);
+  draw_btn(138,692,92,18,"NEW PRESET",hit_rect(138,692,92,18),0.25,0.90,1.0);
+
+  gfx_set(0.04,0.08,0.12,1.0); fill_rrect(366,691,352,20,4);
+  gfx_set(0.22,0.75,0.92,0.55); stroke_rrect(366,691,352,20,4);
+  get_preset_name(cur_preset,#p_str);
+  gfx_set(0.84,0.97,1.0,0.95); draw_centered_text(542,701,#p_str,7);
+  gfx_set(0.35,0.95,1.0,0.95); draw_centered_text(380,701,"<",2); draw_centered_text(704,701,">",2);
+  draw_btn(726,692,64,18,"RENAME",hit_rect(726,692,64,18),0.25,0.90,1.0);
+  draw_toggle(798,692,26,18,"A",ui_path==1,0.25,0.92,1.0);
+  draw_toggle(828,692,26,18,"B",ui_path==2,0.82,0.45,1.0);
+
+  ui_gbyp=slider3>=0.5;
+  draw_toggle(1090,692,68,18,"BYPASS",ui_gbyp,1.0,0.35,0.30);
+  gfx_setfont(4); gfx_measurestr("BT ONE | V2.1",ui_lw,ui_lh);
+  gfx_set(0.70,0.90,0.98,0.85); gfx_x=vx(1262)-ui_lw; gfx_y=vy(696); gfx_drawstr("BT ONE | V2.1");
+
+  // ================= EFFECT PICKER MODAL =================
+  ui_modal_open ? (
+    gfx_set(0.01,0.02,0.04,0.86); gfx_rect(0,0,ui_w,ui_h);
+    mx0=30; my0=36; mw=1220; mh=656;
+    draw_soft_rrect_bloom(mx0,my0,mw,mh,10,16,0.12,0.88,1.0,0.75);
+    gfx_set(0.05,0.09,0.12,0.99); fill_rrect(mx0,my0,mw,mh,10);
+    gfx_set(0.28,0.95,1.0,0.85); stroke_rrect(mx0,my0,mw,mh,10);
+    sprintf(#m_ttl,"SELECT MODULE FOR SLOT %02d",sel_slot+1);
+    gfx_set(0.45,0.98,1.0,1.0); draw_centered_text(640,my0+20,#m_ttl,1);
+    draw_btn(mx0+mw-72,my0+8,60,22,"CLOSE",hit_rect(mx0+mw-72,my0+8,60,22),1.0,0.45,0.40);
+
+    ui_c=0; loop(6,
+      ui_cx0=mx0+16+ui_c*198;
+      gfx_set(0.09,0.16,0.21,0.95); fill_rrect(ui_cx0,my0+48,186,24,4);
+      gfx_set(0.25,0.88,1.0,0.75); stroke_rrect(ui_cx0,my0+48,186,24,4);
+      gfx_set(0.75,0.96,1.0,0.95);
+      draw_centered_text(ui_cx0+93,my0+60,ui_c==0?"DYN & TUNER":ui_c==1?"DRIVE & BOOST":ui_c==2?"AMPLIFIERS":ui_c==3?"CABINETS":ui_c==4?"EQ & MOD":"DELAY & REV",4);
+      ui_c+=1;
+    );
+
+    ui_col=0; loop(6,
+      ui_cx0=mx0+16+ui_col*198;
+      ui_start_id=ui_col==0?1:ui_col==1?7:ui_col==2?17:ui_col==3?27:ui_col==4?32:39;
+      ui_cnt=ui_col==0?6:ui_col==1?10:ui_col==2?10:ui_col==3?5:ui_col==4?7:8;
+      ui_j=0; loop(ui_cnt,
+        ui_fid=ui_start_id+ui_j; ui_by=my0+80+ui_j*45; ui_hov=hit_rect(ui_cx0,ui_by,186,37); ui_is_cur=(ui_sel_fx==ui_fid);
+        (ui_hov||ui_is_cur)?draw_soft_rrect_bloom(ui_cx0,ui_by,186,37,4,5,0.15,0.92,1.0,ui_is_cur?0.60:0.35);
+        gfx_set(ui_is_cur?0.16:ui_hov?0.13:0.08,ui_is_cur?0.36:ui_hov?0.25:0.13,ui_is_cur?0.45:ui_hov?0.32:0.17,1.0);
+        fill_rrect(ui_cx0,ui_by,186,37,4);
+        gfx_set(ui_is_cur?0.45:0.22,ui_is_cur?0.98:0.75,1.0,(ui_hov||ui_is_cur)?0.95:0.40); stroke_rrect(ui_cx0,ui_by,186,37,4);
+        get_fx_short_name(ui_fid,#item_n); gfx_set(0.88,0.97,1.0,0.95); draw_centered_text(ui_cx0+93,ui_by+18.5,#item_n,4);
+        ui_j+=1;
+      );
+      ui_col+=1;
+    );
+
+    draw_btn(500,my0+610,280,28,"CLEAR SLOT (EMPTY)",hit_rect(500,my0+610,280,28),1.0,0.42,0.38);
+  );
+
+  // ================= PRESET MENU =================
+  ui_preset_menu ? (
+    gfx_set(0.01,0.02,0.04,0.78); gfx_rect(0,0,ui_w,ui_h);
+    px0=430; py0=90; pw=420; ph=520;
+    draw_soft_rrect_bloom(px0,py0,pw,ph,8,14,0.12,0.88,1.0,0.65);
+    gfx_set(0.06,0.10,0.14,0.99); fill_rrect(px0,py0,pw,ph,8);
+    gfx_set(0.28,0.95,1.0,0.85); stroke_rrect(px0,py0,pw,ph,8);
+    gfx_set(0.45,0.98,1.0,1.0); draw_centered_text(640,py0+22,"LOAD / RENAME USER PRESET BANK",2);
+    ui_i=0; loop(10,
+      ui_iy=py0+42+ui_i*36;
+      ui_hov=hit_rect(px0+16,ui_iy,300,30); ui_is_c=(ui_i==cur_preset);
+      gfx_set(ui_is_c?0.14:ui_hov?0.12:0.08,ui_is_c?0.32:ui_hov?0.22:0.12,ui_is_c?0.40:ui_hov?0.28:0.16,1.0);
+      fill_rrect(px0+16,ui_iy,300,30,4);
+      gfx_set(0.28,0.90,1.0,(ui_is_c||ui_hov)?0.9:0.38); stroke_rrect(px0+16,ui_iy,300,30,4);
+      get_preset_name(ui_i,#pn); gfx_set(0.88,0.97,1.0,0.95); draw_centered_text(px0+166,ui_iy+15,#pn,4);
+      ui_rhov=hit_rect(px0+326,ui_iy,78,30);
+      gfx_set(ui_rhov?0.15:0.09,ui_rhov?0.28:0.15,ui_rhov?0.36:0.20,1.0); fill_rrect(px0+326,ui_iy,78,30,4);
+      gfx_set(0.25,0.85,1.0,ui_rhov?0.9:0.42); stroke_rrect(px0+326,ui_iy,78,30,4);
+      gfx_set(0.82,0.95,1.0,0.95); draw_centered_text(px0+365,ui_iy+15,"REN",4);
+      ui_i+=1;
+    );
+    gfx_set(0.55,0.85,0.95,0.80); draw_centered_text(640,py0+ph-18,"Click preset to load  |  REN to rename  |  Click outside to close",3);
+  );
+
+  // ================= RENAME MODAL =================
+  ui_rename_open ? (
+    gfx_set(0.01,0.02,0.04,0.82); gfx_rect(0,0,ui_w,ui_h);
+    rx0=400; ry0=240; rw=480; rh=200;
+    draw_soft_rrect_bloom(rx0,ry0,rw,rh,10,16,0.12,0.88,1.0,0.75);
+    gfx_set(0.06,0.10,0.14,0.99); fill_rrect(rx0,ry0,rw,rh,10);
+    gfx_set(0.28,0.95,1.0,0.90); stroke_rrect(rx0,ry0,rw,rh,10);
+    gfx_set(0.45,0.98,1.0,1.0); sprintf(#r_ttl,"RENAME USER BANK %02d",rename_slot_idx+1);
+    draw_centered_text(640,ry0+24,#r_ttl,1);
+    gfx_set(0.03,0.06,0.09,1.0); fill_rrect(rx0+26,ry0+52,rw-52,38,6);
+    gfx_set(0.32,0.94,1.0,0.85); stroke_rrect(rx0+26,ry0+52,rw-52,38,6);
+    r_len=strlen(#rename_buf);
+    r_blink=(floor(time_precise()*2.2)%2)==0;
+    r_len>0 ? (
+      gfx_setfont(1); gfx_measurestr(#rename_buf,rtw,rth);
+      rtx=vx(640)-rtw*0.5; rty=vy(ry0+71)-rth*0.5;
+      gfx_set(0.88,0.99,1.0,1.0); gfx_x=rtx; gfx_y=rty; gfx_drawstr(#rename_buf);
+      r_blink ? ( gfx_set(0.35,0.98,1.0,0.95); gfx_rect(rtx+rtw+vs(2),rty,vs(2),rth); );
+    ) : (
+      gfx_set(0.38,0.60,0.72,0.70); draw_centered_text(640,ry0+71,"TYPE PRESET NAME...",2);
+      r_blink ? ( gfx_set(0.35,0.98,1.0,0.95); gfx_rect(vx(640)-vs(1),vy(ry0+61),vs(2),vs(20)); );
+    );
+    gfx_set(0.55,0.82,0.92,0.78);
+    draw_centered_text(640,ry0+108,"Max 28 chars  |  ENTER: Save   ESC: Cancel   (Empty = Default)",3);
+    draw_btn(rx0+44,ry0+140,104,30,"OK",hit_rect(rx0+44,ry0+140,104,30),0.30,0.92,1.0);
+    draw_btn(rx0+188,ry0+140,104,30,"CLEAR",hit_rect(rx0+188,ry0+140,104,30),0.30,0.92,1.0);
+    draw_btn(rx0+332,ry0+140,104,30,"CANCEL",hit_rect(rx0+332,ry0+140,104,30),1.0,0.45,0.42);
+    while ((kb_ch=gfx_getchar())>0) (
+      kb_ch==13 ? (
+        set_preset_name(rename_slot_idx,#rename_buf);
+        ui_rename_open=0; rename_return_menu?ui_preset_menu=1;
+      ) : kb_ch==27 ? (
+        ui_rename_open=0; rename_return_menu?ui_preset_menu=1;
+      ) : kb_ch==8 ? (
+        kb_len=strlen(#rename_buf);
+        kb_len<=1?strcpy(#rename_buf,""):strcpy_substr(#rename_buf,#rename_buf,0,kb_len-1);
+      ) : (kb_ch>=32 && kb_ch<=126) ? (
+        kb_len=strlen(#rename_buf);
+        kb_len<28?str_setchar(#rename_buf,kb_len,kb_ch);
+      );
+    );
+  );
+
+  gfx_dest=-1; gfx_mode=0; gfx_set(1,1,1,1); gfx_x=0; gfx_y=0; gfx_blit(0,1,0);
+
+  // ================= MOUSE =================
+  left_down=mouse_cap&1; right_down=mouse_cap&2; shift_held=mouse_cap&8;
+  just_clicked=(left_down&&!prev_left); just_rclicked=(right_down&&!prev_right);
+  is_dbl=0;
+  just_clicked ? (
+    now_t=time_precise();
+    (now_t-last_click_t<0.32 && abs(mx-last_click_x)<8 && abs(my-last_click_y)<8)?(is_dbl=1;);
+    last_click_t=now_t; last_click_x=mx; last_click_y=my;
+  );
+
+  ui_rename_open ? (
+    just_clicked ? (
+      !hit_rect(rx0,ry0,rw,rh) ? (
+        ui_rename_open=0; rename_return_menu?ui_preset_menu=1;
+      ) : hit_rect(rx0+44,ry0+140,104,30) ? (
+        set_preset_name(rename_slot_idx,#rename_buf);
+        ui_rename_open=0; rename_return_menu?ui_preset_menu=1;
+      ) : hit_rect(rx0+188,ry0+140,104,30) ? (
+        strcpy(#rename_buf,"");
+      ) : hit_rect(rx0+332,ry0+140,104,30) ? (
+        ui_rename_open=0; rename_return_menu?ui_preset_menu=1;
+      );
+    );
+  ) : ui_modal_open ? (
+    just_clicked ? (
+      hit_rect(mx0+mw-72,my0+8,60,22) ? ( ui_modal_open=0; )
+      : hit_rect(500,my0+610,280,28) ? ( set_slot_fx(sel_slot,FX_EMPTY); ui_modal_open=0; )
+      : (
+        ui_col=0; loop(6,
+          ui_cx0=mx0+16+ui_col*198;
+          ui_start_id=ui_col==0?1:ui_col==1?7:ui_col==2?17:ui_col==3?27:ui_col==4?32:39;
+          ui_cnt=ui_col==0?6:ui_col==1?10:ui_col==2?10:ui_col==3?5:ui_col==4?7:8;
+          ui_j=0; loop(ui_cnt,
+            ui_fid=ui_start_id+ui_j; ui_by=my0+80+ui_j*45;
+            hit_rect(ui_cx0,ui_by,186,37) ? ( set_slot_fx(sel_slot,ui_fid); ui_modal_open=0; );
+            ui_j+=1;
+          );
+          ui_col+=1;
+        );
+      );
+    );
+  ) : ui_preset_menu ? (
+    just_clicked ? (
+      !hit_rect(px0,py0,pw,ph)?(ui_preset_menu=0;) : (
+        ui_i=0; loop(10,
+          ui_iy=py0+42+ui_i*36;
+          hit_rect(px0+16,ui_iy,300,30) ? ( load_preset(ui_i); ui_preset_menu=0; )
+          : hit_rect(px0+326,ui_iy,78,30) ? ( open_rename_modal(ui_i,1); );
+          ui_i+=1;
+        );
+      );
+    );
+  ) : (
+    just_clicked ? (
+      // input / output knobs
+      hit_rect(868,8,160,46) ? ( is_dbl?(in_gain_norm=0.5;):(drag_target=1;drag_start_y=my;drag_start_v=in_gain_norm;) )
+      : hit_rect(1072,8,166,46) ? ( is_dbl?(out_gain_norm=0.5;):(drag_target=2;drag_start_y=my;drag_start_v=out_gain_norm;) )
+      // inspector action buttons
+      : hit_rect(562,514,60,20) ? ( ui_sel_fx>0 ? (ui_cfg_sel[1]=1-ui_cfg_sel[1];) )
+      : hit_rect(628,514,74,20) ? ( ui_modal_open=1; )
+      : hit_rect(708,514,48,20) ? ( set_slot_fx(sel_slot,FX_EMPTY); )
+      // path pan knobs
+      : sqrt(sqr(mx-1010)+sqr(my-214))<=26 ? ( is_dbl?(rb[1]=0.5;):(drag_target=6;drag_start_y=my;drag_start_v=rb[1];) )
+      : sqrt(sqr(mx-1010)+sqr(my-396))<=26 ? ( is_dbl?(rb[3]=0.5;):(drag_target=7;drag_start_y=my;drag_start_v=rb[3];) )
+      // mixer faders
+      : hit_rect(1090,196,32,102) ? ( is_dbl?(rb[0]=0.8;):(drag_target=4;drag_start_y=my;drag_start_v=rb[0];) )
+      : hit_rect(1172,196,32,102) ? ( is_dbl?(rb[2]=0.8;):(drag_target=5;drag_start_y=my;drag_start_v=rb[2];) )
+      // mixer horizontal crossfade
+      : hit_rect(1084,310,124,28) ? ( is_dbl?(rb[4]=0.5;):(drag_target=11;drag_start_x=mx;drag_start_v=rb[4];) )
+      // mixer spread knob
+      : sqrt(sqr(mx-1146)+sqr(my-386))<=26 ? ( is_dbl?(rb[5]=0.5;):(drag_target=9;drag_start_y=my;drag_start_v=rb[5];) )
+      // phase invert
+      : hit_rect(1086,444,120,24) ? ( rb[6]=rb[6]>=0.5?0:1; )
+      // utility blend fader
+      : hit_rect(972,560,28,98) ? ( is_dbl?(rb[4]=0.5;):(drag_target=8;drag_start_y=my;drag_start_v=rb[4];) )
+      // freq cut
+      : hit_rect(1032,562,78,24) ? ( rb[8]=0; memset(ROUTE_DSP_BASE,0,64); )
+      : hit_rect(1032,592,78,24) ? ( rb[8]=1; memset(ROUTE_DSP_BASE,0,64); )
+      // duck
+      : sqrt(sqr(mx-1192)+sqr(my-606))<=30 ? ( is_dbl?(rb[7]=0.35;):(drag_target=10;drag_start_y=my;drag_start_v=rb[7];) )
+      // bottom bar
+      : hit_rect(18,692,54,18) ? ( ui_preset_menu=1; )
+      : hit_rect(78,692,54,18) ? ( save_user_preset(cur_preset); ui_save_flash=35; )
+      : hit_rect(138,692,92,18) ? ( clear_all_slots(); sel_slot=0; )
+      : hit_rect(368,691,24,20) ? ( cur_preset=(cur_preset+9)%10; load_preset(cur_preset); )
+      : hit_rect(692,691,24,20) ? ( cur_preset=(cur_preset+1)%10; load_preset(cur_preset); )
+      : hit_rect(366,691,352,20) ? ( ui_preset_menu=1; )
+      : hit_rect(726,692,64,18) ? ( open_rename_modal(cur_preset,0); )
+      : hit_rect(798,692,26,18) ? ( sel_slot=10; )
+      : hit_rect(828,692,26,18) ? ( sel_slot=14; )
+      : hit_rect(1090,692,68,18) ? ( slider3=slider3<0.5?1:0; )
+      // slots
+      : (
+        ui_s=0; loop(NUM_SLOTS,
+          ui_s<5 ? (ui_sx=60+ui_s*88; ui_sy=148; ui_pw=72)
+          : ui_s<10 ? (ui_sx=60+(ui_s-5)*88; ui_sy=298; ui_pw=72)
+          : ui_s<14 ? (ui_sx=636+(ui_s-10)*84; ui_sy=162; ui_pw=70)
+          : (ui_sx=636+(ui_s-14)*84; ui_sy=344; ui_pw=70);
+          hit_rect(ui_sx,ui_sy,ui_pw,92) ? (
+            sel_slot=ui_s; ui_cfg_c=SLOT_CFG_BASE+ui_s*SLOT_CFG_STRIDE;
+            (ui_cfg_c[0]>0 && hit_rect(ui_sx,ui_sy+66,ui_pw,26)) ? ( ui_cfg_c[1]=1-ui_cfg_c[1]; )
+            : (ui_cfg_c[0]==FX_EMPTY || is_dbl) ? ( ui_modal_open=1; );
+          );
+          ui_s+=1;
+        );
+        // empty slot inspector add button
+        (ui_n_params==0 && hit_rect(321,626,140,30)) ? ( ui_modal_open=1; )
+        // inspector knobs
+        : ui_sel_fx==FX_TUNER ? (
+          sqrt(sqr(mx-148)+sqr(my-616))<=36 ? ( ui_cfg_sel[2]=ui_cfg_sel[2]<0.5?1.0:0.0; );
+        ) : ui_n_params>0 ? (
+          ui_kr=ui_n_params<=3?31:ui_n_params==4?29:ui_n_params==5?28:26;
+          ui_span=ui_n_params<=3?430:ui_n_params==4?510:ui_n_params==5?570:620;
+          ui_kstep=ui_n_params==1?0:ui_span/(ui_n_params-1);
+          ui_kstart=391-ui_span*0.5; ui_k=0;
+          loop(ui_n_params,
+            ui_kcx=ui_kstart+ui_k*ui_kstep;
+            sqrt(sqr(mx-ui_kcx)+sqr(my-614))<=ui_kr+10 ? (
+              is_dbl?(ui_cfg_sel[2+ui_k]=0.5;):(drag_knob=ui_k;drag_target=3;drag_start_y=my;drag_start_v=ui_cfg_sel[2+ui_k];);
+            );
+            ui_k+=1;
+          );
+        );
+      );
+    );
+    just_rclicked ? (
+      hit_rect(366,691,352,20) ? (
+        open_rename_modal(cur_preset,0);
+      ) : (
+        ui_s=0; loop(NUM_SLOTS,
+          ui_s<5 ? (ui_sx=60+ui_s*88; ui_sy=148; ui_pw=72)
+          : ui_s<10 ? (ui_sx=60+(ui_s-5)*88; ui_sy=298; ui_pw=72)
+          : ui_s<14 ? (ui_sx=636+(ui_s-10)*84; ui_sy=162; ui_pw=70)
+          : (ui_sx=636+(ui_s-14)*84; ui_sy=344; ui_pw=70);
+          hit_rect(ui_sx,ui_sy,ui_pw,92)?(sel_slot=ui_s;ui_modal_open=1;); ui_s+=1;
+        );
+      );
+    );
+    left_down ? (
+      sens=shift_held?0.0015:0.0055;
+      drag_target==1 ? ( in_gain_norm=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==2 ? ( out_gain_norm=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==3 ? ( ui_cfg_sel[2+drag_knob]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==4 ? ( rb[0]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==5 ? ( rb[2]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==6 ? ( rb[1]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==7 ? ( rb[3]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==8 ? ( rb[4]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==9 ? ( rb[5]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==10 ? ( rb[7]=clamp(drag_start_v+(drag_start_y-my)*sens,0,1); )
+      : drag_target==11 ? ( rb[4]=clamp(drag_start_v+(mx-drag_start_x)*(shift_held?0.002:0.0085),0,1); );
+    ) : ( drag_target=0; drag_knob=-1; );
+    mouse_wheel!=0 ? (
+      step_w=(mouse_wheel>0?1:-1)*(shift_held?0.01:0.035);
+      hit_rect(868,8,160,46) ? ( in_gain_norm=clamp(in_gain_norm+step_w,0,1); )
+      : hit_rect(1072,8,166,46) ? ( out_gain_norm=clamp(out_gain_norm+step_w,0,1); )
+      : hit_rect(1090,196,32,102) ? ( rb[0]=clamp(rb[0]+step_w,0,1); )
+      : hit_rect(1172,196,32,102) ? ( rb[2]=clamp(rb[2]+step_w,0,1); )
+      : sqrt(sqr(mx-1010)+sqr(my-214))<=28 ? ( rb[1]=clamp(rb[1]+step_w,0,1); )
+      : sqrt(sqr(mx-1010)+sqr(my-396))<=28 ? ( rb[3]=clamp(rb[3]+step_w,0,1); )
+      : hit_rect(1084,310,124,28) ? ( rb[4]=clamp(rb[4]+step_w,0,1); )
+      : sqrt(sqr(mx-1146)+sqr(my-386))<=28 ? ( rb[5]=clamp(rb[5]+step_w,0,1); )
+      : hit_rect(972,560,28,98) ? ( rb[4]=clamp(rb[4]+step_w,0,1); )
+      : sqrt(sqr(mx-1192)+sqr(my-606))<=32 ? ( rb[7]=clamp(rb[7]+step_w,0,1); )
+      : (ui_n_params>0 && ui_sel_fx!=FX_TUNER) ? (
+        ui_kr=ui_n_params<=3?31:ui_n_params==4?29:ui_n_params==5?28:26;
+        ui_span=ui_n_params<=3?430:ui_n_params==4?510:ui_n_params==5?570:620;
+        ui_kstep=ui_n_params==1?0:ui_span/(ui_n_params-1);
+        ui_kstart=391-ui_span*0.5; ui_k=0;
+        loop(ui_n_params,
+          ui_kcx=ui_kstart+ui_k*ui_kstep;
+          sqrt(sqr(mx-ui_kcx)+sqr(my-614))<=ui_kr+12?(ui_cfg_sel[2+ui_k]=clamp(ui_cfg_sel[2+ui_k]+step_w,0,1););
+          ui_k+=1;
+        );
+      ); mouse_wheel=0;
+    );
+  );
+  prev_left=left_down; prev_right=right_down;
+);
