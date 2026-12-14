@@ -1,0 +1,1042 @@
+desc:BTONE - dbx 902 De-Esser
+author:BTONE
+version:1.0.0
+changelog:Initial ReaPack release.
+about:dbx 902-style de-esser with frequency and range controls plus broadband or HF-only detection.
+tags:dynamics de-esser sibilance vca rms vintage vocal btone
+
+// Hidden native sliders (UI 100% custom @gfx; automatización DAW completa preservada)
+slider1:freq_pos=0.5<0,1,0.002>-Frequency (800Hz - 8kHz)
+slider2:range_pos=0.3333<0,1,0.002>-Range (0 - 20 dB)
+slider3:in_sw=1<0,1,1{Bypass,In}>-De-Esser In
+slider4:hf_only_sw=0<0,1,1{Broadband,HF Only}>-Mode (Broadband / HF Only)
+
+in_pin:Left Input
+in_pin:Right Input
+out_pin:Left Output
+out_pin:Right Output
+
+options:no_meter
+options:gfx_hz=60
+
+@init
+ext_noinit = 1;
+
+function clamp(x, lo, hi) (
+  x < lo ? lo : (x > hi ? hi : x);
+);
+
+function tanh_approx(x) local(xc, e2x) (
+  xc = clamp(x, -6.0, 6.0);
+  e2x = exp(2.0 * xc);
+  (e2x - 1.0) / (e2x + 1.0);
+);
+
+// Mapea posición normalizada 0..1 a frecuencia exacta de las marcas: 800Hz, 1.8K, 2.5K, 4K, 8KHz
+function freq_pos_to_hz(p) local(c, f) (
+  c = clamp(p, 0.0, 1.0);
+  c < 0.25 ? (
+    f = c / 0.25;
+    800.0 * exp(log(1800.0 / 800.0) * f);
+  ) : c < 0.50 ? (
+    f = (c - 0.25) / 0.25;
+    1800.0 * exp(log(2500.0 / 1800.0) * f);
+  ) : c < 0.75 ? (
+    f = (c - 0.50) / 0.25;
+    2500.0 * exp(log(4000.0 / 2500.0) * f);
+  ) : (
+    f = (c - 0.75) / 0.25;
+    4000.0 * exp(log(8000.0 / 4000.0) * f);
+  );
+);
+
+// Mapea posición 0..1 a RANGE dB (0dB=-135°, NORM=-45°->5dB, 10=+45°->10dB, 20dB=+135°->20dB)
+function range_pos_to_db(p) local(c) (
+  c = clamp(p, 0.0, 1.0);
+  c <= 0.666667 ? (
+    (c / 0.666667) * 10.0;
+  ) : (
+    10.0 + ((c - 0.666667) / 0.333333) * 10.0;
+  );
+);
+
+// Calcula coeficientes Linkwitz-Riley 4º orden (2x Butterworth 2º orden) y sidechain HPF
+function update_crossover_and_sc(fc_hz) local(fc, k, k2, sqrt2, norm, sc_fc) (
+  fc = clamp(fc_hz, 700.0, min(9000.0, srate * 0.42));
+  sqrt2 = 1.41421356237;
+
+  // Crossover LR4 a frecuencia sample rate base
+  k = tan($pi * fc / srate);
+  k2 = k * k;
+  norm = 1.0 / (1.0 + sqrt2 * k + k2);
+
+  lp_b0 = k2 * norm;
+  lp_b1 = 2.0 * lp_b0;
+  lp_b2 = lp_b0;
+
+  hp_b0 = norm;
+  hp_b1 = -2.0 * norm;
+  hp_b2 = norm;
+
+  xo_a1 = 2.0 * (k2 - 1.0) * norm;
+  xo_a2 = (1.0 - sqrt2 * k + k2) * norm;
+
+  // Detector Sidechain 2x oversampled (enfatiza sibilancia sobre fc)
+  sc_fc = clamp(fc_hz, 700.0, min(9500.0, srate * 0.45));
+  k = tan($pi * sc_fc / (2.0 * srate));
+  k2 = k * k;
+  norm = 1.0 / (1.0 + sqrt2 * k + k2);
+  sc_b0 = norm;
+  sc_b1 = -2.0 * norm;
+  sc_b2 = norm;
+  sc_a1 = 2.0 * (k2 - 1.0) * norm;
+  sc_a2 = (1.0 - sqrt2 * k + k2) * norm;
+);
+
+function init_dsp() local(K, norm, sqrt2, fs2) (
+  sqrt2 = 1.41421356237;
+  fs2 = 2.0 * srate;
+
+  // 2x Oversampling Butterworth anti-aliasing lowpass
+  K = tan($pi * 0.21);
+  norm = 1.0 / (1.0 + sqrt2 * K + K * K);
+  os_b0 = K * K * norm;
+  os_b1 = 2.0 * os_b0;
+  os_b2 = os_b0;
+  os_a1 = 2.0 * (K * K - 1.0) * norm;
+  os_a2 = (1.0 - sqrt2 * K + K * K) * norm;
+
+  // Suavizado de controles (~12 ms)
+  sm_c = 1.0 - exp(-1.0 / (0.012 * srate));
+
+  // Detectores True-RMS duales (Wideband vs Sibilance HPF)
+  rms_wb_c = 1.0 - exp(-1.0 / (0.0045 * fs2));
+  rms_hf_c = 1.0 - exp(-1.0 / (0.0012 * fs2));
+
+  // Balística Blackmer ultra-rápida para de-essing
+  att_c = 1.0 - exp(-1.0 / (0.00045 * fs2));
+  rel_db_step = 240.0 / fs2;
+
+  // Decaimiento suave visual de la escalera de 10 LEDs
+  led_att_c = 1.0 - exp(-1.0 / (0.006 * srate));
+  led_rel_c = 1.0 - exp(-1.0 / (0.065 * srate));
+
+  update_crossover_and_sc(freq_pos_to_hz(freq_pos));
+  last_srate = srate;
+);
+
+initialized != 1 ? (
+  initialized = 1;
+
+  fq_sm = freq_pos;
+  rg_sm = range_pos;
+  in_sm = in_sw;
+  hf_sm = hf_only_sw;
+
+  rms_wb_l = 0.0; rms_wb_r = 0.0;
+  rms_hf_l = 0.0; rms_hf_r = 0.0;
+  cv_l = 0.0; cv_r = 0.0;
+
+  prev_in_l = 0.0; prev_in_r = 0.0;
+  prev_sc_l = 0.0; prev_sc_r = 0.0;
+
+  // Estados filtros Sidechain (2 etapas en cascada por canal = 24 dB/oct)
+  sc1_l_x1 = 0; sc1_l_x2 = 0; sc1_l_y1 = 0; sc1_l_y2 = 0;
+  sc2_l_x1 = 0; sc2_l_x2 = 0; sc2_l_y1 = 0; sc2_l_y2 = 0;
+  sc1_r_x1 = 0; sc1_r_x2 = 0; sc1_r_y1 = 0; sc1_r_y2 = 0;
+  sc2_r_x1 = 0; sc2_r_x2 = 0; sc2_r_y1 = 0; sc2_r_y2 = 0;
+
+  // Estados crossover LR4 para HF ONLY
+  lp1_l_x1 = 0; lp1_l_x2 = 0; lp1_l_y1 = 0; lp1_l_y2 = 0;
+  lp2_l_x1 = 0; lp2_l_x2 = 0; lp2_l_y1 = 0; lp2_l_y2 = 0;
+  hp1_l_x1 = 0; hp1_l_x2 = 0; hp1_l_y1 = 0; hp1_l_y2 = 0;
+  hp2_l_x1 = 0; hp2_l_x2 = 0; hp2_l_y1 = 0; hp2_l_y2 = 0;
+
+  lp1_r_x1 = 0; lp1_r_x2 = 0; lp1_r_y1 = 0; lp1_r_y2 = 0;
+  lp2_r_x1 = 0; lp2_r_x2 = 0; lp2_r_y1 = 0; lp2_r_y2 = 0;
+  hp1_r_x1 = 0; hp1_r_x2 = 0; hp1_r_y1 = 0; hp1_r_y2 = 0;
+  hp2_r_x1 = 0; hp2_r_x2 = 0; hp2_r_y1 = 0; hp2_r_y2 = 0;
+
+  // Estados 2x Oversampling VCA
+  up_l_x1 = 0; up_l_x2 = 0; up_l_y1 = 0; up_l_y2 = 0;
+  up_r_x1 = 0; up_r_x2 = 0; up_r_y1 = 0; up_r_y2 = 0;
+  dn_l_x1 = 0; dn_l_x2 = 0; dn_l_y1 = 0; dn_l_y2 = 0;
+  dn_r_x1 = 0; dn_r_x2 = 0; dn_r_y1 = 0; dn_r_y2 = 0;
+
+  gr_display_db = 0.0;
+  last_fc_calc = -1.0;
+
+  cache_w = -1;
+  cache_h = -1;
+  drag_ctrl = 0;
+  last_click_time = 0;
+  last_click_ctrl = 0;
+
+  init_dsp();
+);
+
+srate != last_srate ? init_dsp();
+
+// Blackmer VCA discreto (saturación armónica ultra sutil en picos)
+function process_blackmer_vca(x, gr_db) local(u, sat) (
+  u = x * (1.0 + 0.012 * min(1.0, gr_db / 15.0));
+  sat = tanh_approx((u - 0.008 * u * u * u) * 0.50) * 2.0;
+  0.90 * sat + 0.10 * x;
+);
+
+@block
+cur_fc = freq_pos_to_hz(fq_sm);
+abs(cur_fc - last_fc_calc) > 1.0 ? (
+  update_crossover_and_sc(cur_fc);
+  last_fc_calc = cur_fc;
+);
+// Compensación espectral natural de -3.5 dB/oct para mantener sensibilidad pareja de 800Hz a 8kHz
+ref_bias_db = 7.2 + 5.6 * clamp(fq_sm, 0.0, 1.0);
+
+@sample
+raw_l = spl0;
+raw_r = spl1;
+
+fq_sm += sm_c * (freq_pos - fq_sm);
+rg_sm += sm_c * (range_pos - rg_sm);
+in_sm += sm_c * (in_sw - in_sm);
+hf_sm += sm_c * (hf_only_sw - hf_sm);
+
+range_db = range_pos_to_db(rg_sm);
+
+// --- CROSSOVER LINKWITZ-RILEY 4º ORDEN (para modo HF ONLY) ---
+// Canal L Low (2x Butterworth LP)
+t_lp1_l = lp_b0 * raw_l + lp_b1 * lp1_l_x1 + lp_b2 * lp1_l_x2 - xo_a1 * lp1_l_y1 - xo_a2 * lp1_l_y2;
+lp1_l_x2 = lp1_l_x1; lp1_l_x1 = raw_l; lp1_l_y2 = lp1_l_y1; lp1_l_y1 = t_lp1_l;
+low_l = lp_b0 * t_lp1_l + lp_b1 * lp2_l_x1 + lp_b2 * lp2_l_x2 - xo_a1 * lp2_l_y1 - xo_a2 * lp2_l_y2;
+lp2_l_x2 = lp2_l_x1; lp2_l_x1 = t_lp1_l; lp2_l_y2 = lp2_l_y1; lp2_l_y1 = low_l;
+
+// Canal L High (2x Butterworth HP)
+t_hp1_l = hp_b0 * raw_l + hp_b1 * hp1_l_x1 + hp_b2 * hp1_l_x2 - xo_a1 * hp1_l_y1 - xo_a2 * hp1_l_y2;
+hp1_l_x2 = hp1_l_x1; hp1_l_x1 = raw_l; hp1_l_y2 = hp1_l_y1; hp1_l_y1 = t_hp1_l;
+high_l = hp_b0 * t_hp1_l + hp_b1 * hp2_l_x1 + hp_b2 * hp2_l_x2 - xo_a1 * hp2_l_y1 - xo_a2 * hp2_l_y2;
+hp2_l_x2 = hp2_l_x1; hp2_l_x1 = t_hp1_l; hp2_l_y2 = hp2_l_y1; hp2_l_y1 = high_l;
+
+// Canal R Low (2x Butterworth LP)
+t_lp1_r = lp_b0 * raw_r + lp_b1 * lp1_r_x1 + lp_b2 * lp1_r_x2 - xo_a1 * lp1_r_y1 - xo_a2 * lp1_r_y2;
+lp1_r_x2 = lp1_r_x1; lp1_r_x1 = raw_r; lp1_r_y2 = lp1_r_y1; lp1_r_y1 = t_lp1_r;
+low_r = lp_b0 * t_lp1_r + lp_b1 * lp2_r_x1 + lp_b2 * lp2_r_x2 - xo_a1 * lp2_r_y1 - xo_a2 * lp2_r_y2;
+lp2_r_x2 = lp2_r_x1; lp2_r_x1 = t_lp1_r; lp2_r_y2 = lp2_r_y1; lp2_r_y1 = low_r;
+
+// Canal R High (2x Butterworth HP)
+t_hp1_r = hp_b0 * raw_r + hp_b1 * hp1_r_x1 + hp_b2 * hp1_r_x2 - xo_a1 * hp1_r_y1 - xo_a2 * hp1_r_y2;
+hp1_r_x2 = hp1_r_x1; hp1_r_x1 = raw_r; hp1_r_y2 = hp1_r_y1; hp1_r_y1 = t_hp1_r;
+high_r = hp_b0 * t_hp1_r + hp_b1 * hp2_r_x1 + hp_b2 * hp2_r_x2 - xo_a1 * hp2_r_y1 - xo_a2 * hp2_r_y2;
+hp2_r_x2 = hp2_r_x1; hp2_r_x1 = t_hp1_r; hp2_r_y2 = hp2_r_y1; hp2_r_y1 = high_r;
+
+// Señal que entra al VCA según MODE (Broadband vs HF Only)
+vca_in_l = raw_l + hf_sm * (high_l - raw_l);
+vca_in_r = raw_r + hf_sm * (high_r - raw_r);
+
+// --- 2x OVERSAMPLING DETECTOR DE PROPORCIÓN + VCA ---
+mid_in_l = 0.5 * (prev_in_l + vca_in_l);
+mid_in_r = 0.5 * (prev_in_r + vca_in_r);
+prev_in_l = vca_in_l;
+prev_in_r = vca_in_r;
+
+mid_sc_l = 0.5 * (prev_sc_l + raw_l);
+mid_sc_r = 0.5 * (prev_sc_r + raw_r);
+prev_sc_l = raw_l;
+prev_sc_r = raw_r;
+
+// Paso 1 (2x)
+y_ul1 = os_b0 * mid_in_l + os_b1 * up_l_x1 + os_b2 * up_l_x2 - os_a1 * up_l_y1 - os_a2 * up_l_y2;
+up_l_x2 = up_l_x1; up_l_x1 = mid_in_l; up_l_y2 = up_l_y1; up_l_y1 = y_ul1;
+y_ur1 = os_b0 * mid_in_r + os_b1 * up_r_x1 + os_b2 * up_r_x2 - os_a1 * up_r_y1 - os_a2 * up_r_y2;
+up_r_x2 = up_r_x1; up_r_x1 = mid_in_r; up_r_y2 = up_r_y1; up_r_y1 = y_ur1;
+
+// Filtro Sidechain sibilante 24 dB/oct
+s1_l = sc_b0 * mid_sc_l + sc_b1 * sc1_l_x1 + sc_b2 * sc1_l_x2 - sc_a1 * sc1_l_y1 - sc_a2 * sc1_l_y2;
+sc1_l_x2 = sc1_l_x1; sc1_l_x1 = mid_sc_l; sc1_l_y2 = sc1_l_y1; sc1_l_y1 = s1_l;
+s2_l = sc_b0 * s1_l + sc_b1 * sc2_l_x1 + sc_b2 * sc2_l_x2 - sc_a1 * sc2_l_y1 - sc_a2 * sc2_l_y2;
+sc2_l_x2 = sc2_l_x1; sc2_l_x1 = s1_l; sc2_l_y2 = sc2_l_y1; sc2_l_y1 = s2_l;
+
+s1_r = sc_b0 * mid_sc_r + sc_b1 * sc1_r_x1 + sc_b2 * sc1_r_x2 - sc_a1 * sc1_r_y1 - sc_a2 * sc1_r_y2;
+sc1_r_x2 = sc1_r_x1; sc1_r_x1 = mid_sc_r; sc1_r_y2 = sc1_r_y1; sc1_r_y1 = s1_r;
+s2_r = sc_b0 * s1_r + sc_b1 * sc2_r_x1 + sc_b2 * sc2_r_x2 - sc_a1 * sc2_r_y1 - sc_a2 * sc2_r_y2;
+sc2_r_x2 = sc2_r_x1; sc2_r_x1 = s1_r; sc2_r_y2 = sc2_r_y1; sc2_r_y1 = s2_r;
+
+rms_wb_l += rms_wb_c * (mid_sc_l * mid_sc_l - rms_wb_l);
+rms_wb_r += rms_wb_c * (mid_sc_r * mid_sc_r - rms_wb_r);
+rms_hf_l += rms_hf_c * (s2_l * s2_l - rms_hf_l);
+rms_hf_r += rms_hf_c * (s2_r * s2_r - rms_hf_r);
+
+wb_db_l = 10.0 * log10(max(rms_wb_l, 0.000000000001));
+wb_db_r = 10.0 * log10(max(rms_wb_r, 0.000000000001));
+hf_db_l = 10.0 * log10(max(rms_hf_l, 0.000000000001));
+hf_db_r = 10.0 * log10(max(rms_hf_r, 0.000000000001));
+
+// Exceso de sibilancia (comparación HF vs Wideband) bloqueado por debajo de -68 dBFS
+sib_l = wb_db_l > -68.0 ? max(0.0, (hf_db_l - wb_db_l) + ref_bias_db) : 0.0;
+sib_r = wb_db_r > -68.0 ? max(0.0, (hf_db_r - wb_db_r) + ref_bias_db) : 0.0;
+sib_link = max(sib_l, sib_r);
+
+t_gr = clamp(sib_link * 2.1, 0.0, range_db) * in_sm;
+t_gr > cv_l ? (cv_l += att_c * (t_gr - cv_l);) : (cv_l = max(t_gr, cv_l - rel_db_step););
+
+v_l1 = process_blackmer_vca(y_ul1 * exp(-0.11512925465 * cv_l), cv_l);
+v_r1 = process_blackmer_vca(y_ur1 * exp(-0.11512925465 * cv_l), cv_l);
+d_l1 = os_b0 * v_l1 + os_b1 * dn_l_x1 + os_b2 * dn_l_x2 - os_a1 * dn_l_y1 - os_a2 * dn_l_y2;
+dn_l_x2 = dn_l_x1; dn_l_x1 = v_l1; dn_l_y2 = dn_l_y1; dn_l_y1 = d_l1;
+d_r1 = os_b0 * v_r1 + os_b1 * dn_r_x1 + os_b2 * dn_r_x2 - os_a1 * dn_r_y1 - os_a2 * dn_r_y2;
+dn_r_x2 = dn_r_x1; dn_r_x1 = v_r1; dn_r_y2 = dn_r_y1; dn_r_y1 = d_r1;
+
+// Paso 2 (2x)
+y_ul2 = os_b0 * vca_in_l + os_b1 * up_l_x1 + os_b2 * up_l_x2 - os_a1 * up_l_y1 - os_a2 * up_l_y2;
+up_l_x2 = up_l_x1; up_l_x1 = vca_in_l; up_l_y2 = up_l_y1; up_l_y1 = y_ul2;
+y_ur2 = os_b0 * vca_in_r + os_b1 * up_r_x1 + os_b2 * up_r_x2 - os_a1 * up_r_y1 - os_a2 * up_r_y2;
+up_r_x2 = up_r_x1; up_r_x1 = vca_in_r; up_r_y2 = up_r_y1; up_r_y1 = y_ur2;
+
+s1_l = sc_b0 * raw_l + sc_b1 * sc1_l_x1 + sc_b2 * sc1_l_x2 - sc_a1 * sc1_l_y1 - sc_a2 * sc1_l_y2;
+sc1_l_x2 = sc1_l_x1; sc1_l_x1 = raw_l; sc1_l_y2 = sc1_l_y1; sc1_l_y1 = s1_l;
+s2_l = sc_b0 * s1_l + sc_b1 * sc2_l_x1 + sc_b2 * sc2_l_x2 - sc_a1 * sc2_l_y1 - sc_a2 * sc2_l_y2;
+sc2_l_x2 = sc2_l_x1; sc2_l_x1 = s1_l; sc2_l_y2 = sc2_l_y1; sc2_l_y1 = s2_l;
+
+s1_r = sc_b0 * raw_r + sc_b1 * sc1_r_x1 + sc_b2 * sc1_r_x2 - sc_a1 * sc1_r_y1 - sc_a2 * sc1_r_y2;
+sc1_r_x2 = sc1_r_x1; sc1_r_x1 = raw_r; sc1_r_y2 = sc1_r_y1; sc1_r_y1 = s1_r;
+s2_r = sc_b0 * s1_r + sc_b1 * sc2_r_x1 + sc_b2 * sc2_r_x2 - sc_a1 * sc2_r_y1 - sc_a2 * sc2_r_y2;
+sc2_r_x2 = sc2_r_x1; sc2_r_x1 = s1_r; sc2_r_y2 = sc2_r_y1; sc2_r_y1 = s2_r;
+
+rms_wb_l += rms_wb_c * (raw_l * raw_l - rms_wb_l);
+rms_wb_r += rms_wb_c * (raw_r * raw_r - rms_wb_r);
+rms_hf_l += rms_hf_c * (s2_l * s2_l - rms_hf_l);
+rms_hf_r += rms_hf_c * (s2_r * s2_r - rms_hf_r);
+
+wb_db_l = 10.0 * log10(max(rms_wb_l, 0.000000000001));
+wb_db_r = 10.0 * log10(max(rms_wb_r, 0.000000000001));
+hf_db_l = 10.0 * log10(max(rms_hf_l, 0.000000000001));
+hf_db_r = 10.0 * log10(max(rms_hf_r, 0.000000000001));
+
+sib_l = wb_db_l > -68.0 ? max(0.0, (hf_db_l - wb_db_l) + ref_bias_db) : 0.0;
+sib_r = wb_db_r > -68.0 ? max(0.0, (hf_db_r - wb_db_r) + ref_bias_db) : 0.0;
+sib_link = max(sib_l, sib_r);
+
+t_gr = clamp(sib_link * 2.1, 0.0, range_db) * in_sm;
+t_gr > cv_l ? (cv_l += att_c * (t_gr - cv_l);) : (cv_l = max(t_gr, cv_l - rel_db_step););
+
+v_l2 = process_blackmer_vca(y_ul2 * exp(-0.11512925465 * cv_l), cv_l);
+v_r2 = process_blackmer_vca(y_ur2 * exp(-0.11512925465 * cv_l), cv_l);
+d_l2 = os_b0 * v_l2 + os_b1 * dn_l_x1 + os_b2 * dn_l_x2 - os_a1 * dn_l_y1 - os_a2 * dn_l_y2;
+dn_l_x2 = dn_l_x1; dn_l_x1 = v_l2; dn_l_y2 = dn_l_y1; dn_l_y1 = d_l2;
+d_r2 = os_b0 * v_r2 + os_b1 * dn_r_x1 + os_b2 * dn_r_x2 - os_a1 * dn_r_y1 - os_a2 * dn_r_y2;
+dn_r_x2 = dn_r_x1; dn_r_x1 = v_r2; dn_r_y2 = dn_r_y1; dn_r_y1 = d_r2;
+
+// Reconstrucción de salida: Broadband directa o (Low intacto + High atenuado) en HF ONLY
+out_wet_l = d_l2 + hf_sm * low_l;
+out_wet_r = d_r2 + hf_sm * low_r;
+
+spl0 = raw_l + in_sm * (out_wet_l - raw_l);
+spl1 = raw_r + in_sm * (out_wet_r - raw_r);
+
+// Envolvente visual de la escalera de LEDs
+cv_l > gr_display_db ? (
+  gr_display_db += led_att_c * (cv_l - gr_display_db);
+) : (
+  gr_display_db += led_rel_c * (cv_l - gr_display_db);
+);
+
+
+// ============================================================================
+// MOTOR GRÁFICO (@gfx) - MÓDULO dbx 902 PROCEDURAL
+// ============================================================================
+@gfx 300 680
+
+function draw_thick_line(x1, y1, x2, y2, w) local(dx, dy, len, nx, ny, hw, span, passes, i, off) (
+  w <= 1.15 ? (
+    gfx_line(x1, y1, x2, y2, 1);
+  ) : w <= 5.5 ? (
+    dx = x2 - x1; dy = y2 - y1;
+    len = sqrt(dx * dx + dy * dy);
+    len > 0.0001 ? (
+      nx = -dy / len; ny = dx / len;
+      span = max(0.0, w - 1.0);
+      passes = max(2, ceil(span / 0.35) + 1);
+      i = 0;
+      loop(passes,
+        off = -span * 0.5 + span * (i / (passes - 1));
+        gfx_line(x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, 1);
+        i += 1;
+      );
+    );
+  ) : (
+    dx = x2 - x1; dy = y2 - y1;
+    len = sqrt(dx * dx + dy * dy);
+    len > 0.0001 ? (
+      hw = w * 0.5;
+      nx = -dy / len * hw; ny = dx / len * hw;
+      gfx_triangle(x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny);
+      gfx_triangle(x1 + nx, y1 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+    );
+  );
+);
+
+function sdf_line(x1, y1, x2, y2, thick, cr, cg, cb, alpha, max_w, max_h) local(
+  dx, dy, len, tx, ty, pad, x_start, x_end, y_start, y_end, px, py, rx, ry, proj, perp, d_end, d, cov
+) (
+  dx = x2 - x1; dy = y2 - y1;
+  len = sqrt(dx * dx + dy * dy);
+  len > 0.001 ? (
+    tx = dx / len; ty = dy / len;
+    pad = thick * 0.5 + 1.5;
+    x_start = max(0, floor(min(x1, x2) - pad));
+    x_end = min(max_w - 1, ceil(max(x1, x2) + pad));
+    y_start = max(0, floor(min(y1, y2) - pad));
+    y_end = min(max_h - 1, ceil(max(y1, y2) + pad));
+    py = y_start;
+    loop(max(0, y_end - y_start + 1),
+      px = x_start;
+      loop(max(0, x_end - x_start + 1),
+        rx = (px + 0.5) - x1;
+        ry = (py + 0.5) - y1;
+        proj = rx * tx + ry * ty;
+        perp = abs(-rx * ty + ry * tx);
+        d_end = proj < 0.0 ? -proj : (proj > len ? proj - len : 0.0);
+        d = max(perp - thick * 0.5, d_end);
+        cov = clamp(0.5 - d, 0.0, 1.0);
+        cov > 0.005 ? (
+          gfx_set(cr, cg, cb, cov * alpha);
+          gfx_rect(px, py, 1, 1);
+        );
+        px += 1;
+      );
+      py += 1;
+    );
+  );
+);
+
+// Bisel circular perfecto por SDF subpíxel para tapas de perillas (amarilla o gris/carbón)
+function sdf_cap_bevel(cx, cy, r_cap, s, is_yellow, max_w, max_h) local(
+  r_in_b, r_out_b, r_in_sq, r_out_sq, x_start, x_end, y_start, y_end,
+  px, py, dx, dy, r2, dist, ang, light, lum, t_in, cov_out, alpha, cr, cg, cb
+) (
+  r_in_b = max(1.0, r_cap - 2.0 * s);
+  r_out_b = r_cap + 0.8 * s;
+  r_in_sq = r_in_b * r_in_b;
+  r_out_sq = r_out_b * r_out_b;
+
+  x_start = max(0, floor(cx - r_out_b - 1.0));
+  x_end = min(max_w - 1, ceil(cx + r_out_b + 1.0));
+  y_start = max(0, floor(cy - r_out_b - 1.0));
+  y_end = min(max_h - 1, ceil(cy + r_out_b + 1.0));
+
+  py = y_start;
+  loop(max(0, y_end - y_start + 1),
+    dy = (py + 0.5) - cy;
+    px = x_start;
+    loop(max(0, x_end - x_start + 1),
+      dx = (px + 0.5) - cx;
+      r2 = dx * dx + dy * dy;
+      (r2 >= r_in_sq && r2 <= r_out_sq) ? (
+        dist = sqrt(r2);
+        ang = atan2(dx, -dy);
+        light = cos(ang + 0.70);
+        is_yellow ? (
+          lum = clamp(0.84 + 0.14 * light, 0.54, 1.0);
+          cr = lum * 0.98;
+          cg = lum * 0.90;
+          cb = lum * 0.28;
+        ) : (
+          lum = clamp(0.28 + 0.16 * light, 0.10, 0.56);
+          cr = lum;
+          cg = lum * 1.01;
+          cb = lum * 1.04;
+        );
+        t_in = clamp((dist - r_in_b) / (1.3 * s), 0.0, 1.0);
+        cov_out = clamp(r_cap + 0.5 - dist, 0.0, 1.0);
+        alpha = min(t_in, cov_out);
+        alpha > 0.005 ? (
+          gfx_set(cr, cg, cb, alpha);
+          gfx_rect(px, py, 1, 1);
+        );
+      );
+      px += 1;
+    );
+    py += 1;
+  );
+);
+
+function draw_centered_text(cx, cy, str) local(tw, th) (
+  gfx_measurestr(str, tw, th);
+  gfx_x = cx - tw * 0.5;
+  gfx_y = cy - th * 0.5;
+  gfx_drawstr(str);
+);
+
+// Emblema BTONE clásico (= BTONE =)
+function draw_btone_badge(cx, cy, bw, bh, s) local(bx, by, i, ry) (
+  bx = cx - bw * 0.5;
+  by = cy - bh * 0.5;
+
+  i = 0;
+  loop(3,
+    ry = by + (4.2 + i * 5.2) * s;
+    gfx_set(0.02, 0.02, 0.02, 0.75);
+    gfx_rect(bx - 10 * s, ry + 1.0 * s, 8.5 * s, 2.2 * s);
+    gfx_rect(bx + bw + 1.5 * s, ry + 1.0 * s, 8.5 * s, 2.2 * s);
+    gfx_set(0.76, 0.75, 0.72, 0.90);
+    gfx_rect(bx - 10 * s, ry, 8.5 * s, 2.0 * s);
+    gfx_rect(bx + bw + 1.5 * s, ry, 8.5 * s, 2.0 * s);
+    i += 1;
+  );
+
+  gfx_set(0.02, 0.02, 0.02, 0.80);
+  gfx_rect(bx + 1.2 * s, by + 2.0 * s, bw + 1.2 * s, bh + 1.2 * s);
+  gfx_set(0.76, 0.75, 0.72, 1.0);
+  gfx_rect(bx - 1.8 * s, by - 1.8 * s, bw + 3.6 * s, bh + 3.6 * s);
+  gfx_set(0.10, 0.10, 0.11, 1.0);
+  gfx_rect(bx - 0.6 * s, by - 0.6 * s, bw + 1.2 * s, bh + 1.2 * s);
+
+  gfx_gradrect(bx + 0.6 * s, by + 0.6 * s, bw - 1.2 * s, bh - 1.2 * s,
+    0.72, 0.16, 0.13, 1.0,
+    0.0, 0.0, 0.0, 0.0,
+    -0.18 / bh, -0.05 / bh, -0.04 / bh, 0.0);
+
+  gfx_setfont(12, "Arial", max(9, floor(14.5 * s)), 'bi');
+  gfx_set(0.14, 0.03, 0.02, 0.85);
+  draw_centered_text(cx + 0.8 * s, cy + 0.8 * s, "BTONE");
+  gfx_set(0.96, 0.94, 0.90, 1.0);
+  draw_centered_text(cx, cy, "BTONE");
+);
+
+// Tornillo moleteado ranurado de módulo dbx 900
+function draw_knurled_thumbscrew(cx, cy, rad, slot_ang, s) local(
+  segs, i, a0, a1, da, x0, y0, x1, y1, shade, nx, ny, sx1
+) (
+  gfx_set(0.02, 0.02, 0.024, 0.86);
+  gfx_circle(cx + 1.2 * s, cy + 2.2 * s, rad + 1.8 * s, 1, 1);
+
+  gfx_set(0.16, 0.17, 0.18, 1.0);
+  gfx_circle(cx, cy, rad, 1, 1);
+
+  segs = 32;
+  da = (2.0 * $pi) / segs;
+  i = 0;
+  loop(segs,
+    a0 = i * da;
+    a1 = a0 + da * 0.5;
+    x0 = cx + sin(a0) * (rad * 0.96); y0 = cy - cos(a0) * (rad * 0.96);
+    x1 = cx + sin(a1) * (rad * 0.96); y1 = cy - cos(a1) * (rad * 0.96);
+    shade = 0.24 + 0.16 * max(0.0, cos(a0 + 0.72));
+    gfx_set(shade, shade, shade * 1.02, 1.0);
+    draw_thick_line(x0, y0, x1, y1, 1.4 * s);
+    i += 1;
+  );
+
+  gfx_set(0.24, 0.25, 0.26, 1.0);
+  gfx_circle(cx - 0.5 * s, cy - 0.5 * s, rad * 0.78, 1, 1);
+  gfx_set(0.38, 0.39, 0.40, 0.55);
+  gfx_circle(cx - rad * 0.24, cy - rad * 0.24, rad * 0.34, 1, 1);
+
+  nx = cos(slot_ang); ny = sin(slot_ang);
+  sx1 = rad * 0.80;
+  gfx_set(0.06, 0.06, 0.065, 0.98);
+  draw_thick_line(cx - nx * sx1, cy - ny * sx1, cx + nx * sx1, cy + ny * sx1, 3.0 * s);
+  gfx_set(0.50, 0.51, 0.52, 0.40);
+  draw_thick_line(cx - nx * sx1, cy - ny * sx1 + 1.6 * s, cx + nx * sx1, cy + ny * sx1 + 1.6 * s, 1.0 * s);
+);
+
+// Pulsador circular empotrado (IN / MODE)
+function draw_round_pushbutton(cx, cy, rad, pressed, s) local(r_cap, off_y) (
+  gfx_set(0.02, 0.02, 0.024, 0.90);
+  gfx_circle(cx + 0.8 * s, cy + 1.4 * s, rad + 3.0 * s, 1, 1);
+
+  // Casquillo exterior metálico oscuro
+  gfx_set(0.18, 0.185, 0.195, 1.0);
+  gfx_circle(cx, cy, rad + 1.5 * s, 1, 1);
+  gfx_set(0.05, 0.052, 0.056, 1.0);
+  gfx_circle(cx, cy, rad, 1, 1);
+
+  off_y = pressed ? 1.2 * s : 0.0;
+  r_cap = rad * 0.74;
+  gfx_set(0.015, 0.015, 0.018, 0.85);
+  gfx_circle(cx + 0.8 * s, cy + 2.0 * s, r_cap + 0.6 * s, 1, 1);
+
+  gfx_set(0.13, 0.135, 0.145, 1.0);
+  gfx_circle(cx, cy + off_y, r_cap, 1, 1);
+  gfx_set(0.24, 0.25, 0.26, 0.70);
+  gfx_circle(cx - 1.4 * s, cy + off_y - 1.4 * s, r_cap * 0.70, 1, 1);
+  gfx_set(0.07, 0.072, 0.078, 0.95);
+  gfx_circle(cx, cy + off_y, r_cap * 0.56, 0, 1);
+);
+
+// LED rojo clásico dbx 902 (con leve reflejo interno de diodo)
+function draw_red_led(cx, cy, rad, intensity, s) local(i, t, rad_g, alp, cr, cg, cb) (
+  intensity > 0.05 ? (
+    i = 0;
+    loop(14,
+      t = i / 13.0;
+      rad_g = rad * (3.0 - t * 2.0);
+      alp = 0.065 * intensity * (0.18 + 0.82 * t * t);
+      gfx_set(1.0, 0.12, 0.08, alp);
+      gfx_circle(cx, cy, rad_g, 1, 1);
+      i += 1;
+    );
+  );
+
+  // Bisel empotrado oscuro
+  gfx_set(0.03, 0.03, 0.035, 1.0);
+  gfx_circle(cx, cy, rad + 1.8 * s, 1, 1);
+  gfx_set(0.22, 0.22, 0.22, 0.75);
+  gfx_circle(cx, cy, rad + 0.7 * s, 1, 1);
+
+  i = 0;
+  loop(8,
+    t = i / 7.0;
+    rad_g = rad * (0.94 - t * 0.70);
+    cr = 0.24 + intensity * (0.50 + t * 0.26);
+    cg = 0.03 + intensity * (0.06 + pow(t, 1.8) * 0.34);
+    cb = 0.03 + intensity * (0.04 + pow(t, 2.0) * 0.24);
+    gfx_set(cr, cg, cb, 1.0);
+    gfx_circle(cx - t * 0.6 * s, cy - t * 0.6 * s, rad_g, 1, 1);
+    i += 1;
+  );
+
+  // Dos micro-reflejos internos característicos del encapsulado LED
+  gfx_set(1.0, 0.88, 0.84, 0.32 + 0.55 * intensity);
+  gfx_circle(cx - rad * 0.28, cy - rad * 0.24, rad * 0.16, 1, 1);
+  gfx_circle(cx + rad * 0.22, cy - rad * 0.24, rad * 0.12, 1, 1);
+);
+
+// Perilla dbx 902 (FREQUENCY amarilla / RANGE gris oscuro con tapa circular perfecta por SDF)
+function draw_902_knob(cx, cy, rad, ang, is_yellow, s) local(
+  segs, i, phi0, phi1, dphi, rel0, lobe0, lobe1, r0, r1, x0, y0, x1, y1,
+  slope, norm_ang, light_dot, shade, amid, nx, ny, r_cap, r_in, r_skirt
+) (
+  gfx_set(0.01, 0.01, 0.012, 0.58);
+  gfx_circle(cx + 3.2 * s, cy + 4.8 * s, rad * 1.04, 1, 1);
+  gfx_set(0.01, 0.01, 0.012, 0.68);
+  gfx_circle(cx + 1.4 * s, cy + 2.4 * s, rad * 0.99, 1, 1);
+
+  // Falda exterior estriada negra
+  r_skirt = rad * 1.0;
+  segs = 120;
+  dphi = (2.0 * $pi) / segs;
+  i = 0;
+  loop(segs,
+    phi0 = i * dphi;
+    phi1 = phi0 + dphi;
+    rel0 = phi0 - ang;
+    lobe0 = cos(12.0 * rel0);
+    lobe1 = cos(12.0 * (phi1 - ang));
+    r0 = r_skirt * (0.95 + 0.05 * lobe0);
+    r1 = r_skirt * (0.95 + 0.05 * lobe1);
+    x0 = cx + sin(phi0) * r0; y0 = cy - cos(phi0) * r0;
+    x1 = cx + sin(phi1) * r1; y1 = cy - cos(phi1) * r1;
+
+    slope = (r1 - r0) / (r_skirt * dphi);
+    norm_ang = (phi0 + phi1) * 0.5 - atan2(slope, 1.0);
+    light_dot = cos(norm_ang + 0.70);
+    shade = 0.065 + 0.10 * max(0.0, light_dot) + 0.025 * (0.5 + 0.5 * lobe0);
+    gfx_set(shade, shade, shade * 1.02, 1.0);
+    gfx_triangle(cx, cy, x0, y0, x1, y1);
+    i += 1;
+  );
+
+  // Collar circular oscuro que separa la falda de la tapa
+  r_cap = rad * 0.72;
+  gfx_set(0.03, 0.032, 0.036, 1.0);
+  gfx_circle(cx, cy, r_cap + 2.0 * s, 1, 1);
+
+  // Base circular anti-aliased contenida dentro de r_cap
+  is_yellow ? gfx_set(0.86, 0.78, 0.24, 1.0) : gfx_set(0.22, 0.23, 0.25, 1.0);
+  gfx_circle(cx, cy, max(1.0, r_cap - 0.35 * s), 1, 1);
+
+  // Degradado direccional sutil interior
+  r_in = max(2.0, r_cap - 1.1 * s);
+  segs = 96;
+  dphi = (2.0 * $pi) / segs;
+  i = 0;
+  loop(segs,
+    phi0 = i * dphi;
+    phi1 = phi0 + dphi;
+    amid = (phi0 + phi1) * 0.5;
+    x0 = cx + sin(phi0) * r_in; y0 = cy - cos(phi0) * r_in;
+    x1 = cx + sin(phi1) * r_in; y1 = cy - cos(phi1) * r_in;
+    light_dot = cos(amid + 0.70);
+    is_yellow ? (
+      shade = 0.86 + 0.11 * light_dot;
+      gfx_set(clamp(shade * 0.98, 0.65, 1.0), clamp(shade * 0.90, 0.58, 0.96), clamp(shade * 0.30, 0.18, 0.42), 1.0);
+    ) : (
+      shade = 0.24 + 0.09 * light_dot;
+      gfx_set(shade, shade * 1.01, shade * 1.04, 1.0);
+    );
+    gfx_triangle(cx, cy, x0, y0, x1, y1);
+    i += 1;
+  );
+
+  // Bisel circular perfecto por SDF subpíxel
+  sdf_cap_bevel(cx, cy, r_cap, s, is_yellow, gfx_w, gfx_h);
+
+  // Línea indicadora SDF (negra sobre tapa amarilla, blanca sobre tapa oscura)
+  nx = sin(ang); ny = -cos(ang);
+  is_yellow ? (
+    sdf_line(cx + nx * r_cap * 0.12, cy + ny * r_cap * 0.12,
+             cx + nx * (r_cap - 0.8 * s), cy + ny * (r_cap - 0.8 * s),
+             2.2 * s, 0.08, 0.08, 0.09, 0.98, gfx_w, gfx_h);
+  ) : (
+    sdf_line(cx + nx * r_cap * 0.12, cy + ny * r_cap * 0.12,
+             cx + nx * (r_cap - 0.8 * s), cy + ny * (r_cap - 0.8 * s),
+             2.2 * s, 0.94, 0.93, 0.90, 0.98, gfx_w, gfx_h);
+  );
+);
+
+// Renderiza la carátula estática del dbx 902 en el buffer 0
+function build_static_cache(s, ox, oy) local(
+  x0, y0, fw, fh, rail_w, i, gx, seed, shade, rx, ry,
+  cx, fq_y, rg_y, d2r, ang, r_t1, r_t2, r_lbl, a0, a1,
+  led_x, lbl_x, gr_x, ly, s_ch, a_idx
+) (
+  gfx_setimgdim(0, gfx_w, gfx_h);
+  gfx_dest = 0;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+
+  gfx_set(0.035, 0.036, 0.040, 1.0);
+  gfx_rect(0, 0, gfx_w, gfx_h);
+
+  x0 = ox;
+  y0 = oy;
+  fw = 300 * s;
+  fh = 680 * s;
+  rail_w = 7 * s;
+  d2r = $pi / 180.0;
+  cx = x0 + 150 * s;
+
+  // Sombra exterior del módulo
+  gfx_set(0.01, 0.01, 0.014, 0.92);
+  gfx_rect(x0 - 3 * s, y0 - 2 * s, fw + 6 * s, fh + 6 * s);
+
+  // Rieles laterales tono burdeos/ciruela clásicos de la serie dbx 900
+  gfx_gradrect(x0, y0, rail_w, fh,
+    0.29, 0.14, 0.18, 1.0,
+    0.0, 0.0, 0.0, 0.0,
+    -0.06 / fh, -0.03 / fh, -0.04 / fh, 0.0);
+  gfx_gradrect(x0 + fw - rail_w, y0, rail_w, fh,
+    0.29, 0.14, 0.18, 1.0,
+    0.0, 0.0, 0.0, 0.0,
+    -0.06 / fh, -0.03 / fh, -0.04 / fh, 0.0);
+
+  // Panel principal negro/carbón anodizado con cepillado vertical sutil
+  gfx_gradrect(x0 + rail_w, y0, fw - 2 * rail_w, fh,
+    0.115, 0.120, 0.118, 1.0,
+    -0.012 / fw, -0.012 / fw, -0.012 / fw, 0.0,
+    -0.025 / fh, -0.025 / fh, -0.025 / fh, 0.0);
+
+  i = 0;
+  seed = 902;
+  loop(floor((fw - 2 * rail_w) / max(1, 2 * s)),
+    gx = x0 + rail_w + i * 2 * s;
+    seed = (seed * 1664525 + 1013904223) & 65535;
+    shade = (seed / 65535.0) - 0.5;
+    shade > 0 ? gfx_set(1.0, 0.98, 0.94, shade * 0.026) : gfx_set(0.0, 0.0, 0.0, -shade * 0.060);
+    gfx_line(gx, y0, gx, y0 + fh);
+    i += 1;
+  );
+
+  // Biseles superior e inferior del módulo
+  gfx_set(0.28, 0.29, 0.29, 0.55);
+  gfx_rect(x0 + rail_w, y0, fw - 2 * rail_w, 1.8 * s);
+  gfx_set(0.04, 0.04, 0.045, 0.96);
+  gfx_rect(x0 + rail_w, y0 + fh - 2.0 * s, fw - 2 * rail_w, 2.0 * s);
+
+  // --- ENCABEZADO: dbx [tornillo] 902 ---
+  gfx_setfont(10, "Arial", max(12, floor(28 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.96);
+  draw_centered_text(x0 + 62 * s, y0 + 34 * s, "dbx");
+  gfx_setfont(10, "Arial", max(10, floor(22 * s)), 'b');
+  draw_centered_text(x0 + 236 * s, y0 + 34 * s, "902");
+
+  draw_knurled_thumbscrew(cx, y0 + 24 * s, 16.0 * s, 0.08, s);
+
+  // --- ESCALERA DE LEDs GAIN REDUCTION dB (1..20) ---
+  lbl_x = x0 + 42 * s;
+  led_x = x0 + 74 * s;
+  gr_x  = x0 + 105 * s;
+
+  gfx_setfont(3, "Arial", max(6, floor(9.0 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.94);
+
+  ly = y0 + 84 * s;  draw_centered_text(lbl_x, ly, "1");
+  ly = y0 + 110 * s; draw_centered_text(lbl_x, ly, "2");
+  ly = y0 + 136 * s; draw_centered_text(lbl_x, ly, "3");
+  ly = y0 + 162 * s; draw_centered_text(lbl_x, ly, "4");
+  ly = y0 + 188 * s; draw_centered_text(lbl_x, ly, "6");
+  ly = y0 + 214 * s; draw_centered_text(lbl_x, ly, "8");
+  ly = y0 + 240 * s; draw_centered_text(lbl_x, ly, "10");
+  ly = y0 + 266 * s; draw_centered_text(lbl_x, ly, "12");
+  ly = y0 + 292 * s; draw_centered_text(lbl_x, ly, "15");
+  ly = y0 + 318 * s; draw_centered_text(lbl_x, ly, "20");
+
+  // Texto vertical apilado "GAIN REDUCTION dB"
+  gfx_setfont(5, "Arial", max(6, floor(10.0 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.94);
+  draw_centered_text(gr_x, y0 + 84 * s,  "G");
+  draw_centered_text(gr_x, y0 + 98 * s,  "A");
+  draw_centered_text(gr_x, y0 + 112 * s, "I");
+  draw_centered_text(gr_x, y0 + 126 * s, "N");
+
+  draw_centered_text(gr_x, y0 + 148 * s, "R");
+  draw_centered_text(gr_x, y0 + 162 * s, "E");
+  draw_centered_text(gr_x, y0 + 176 * s, "D");
+  draw_centered_text(gr_x, y0 + 190 * s, "U");
+  draw_centered_text(gr_x, y0 + 204 * s, "C");
+  draw_centered_text(gr_x, y0 + 218 * s, "T");
+  draw_centered_text(gr_x, y0 + 232 * s, "I");
+  draw_centered_text(gr_x, y0 + 246 * s, "O");
+  draw_centered_text(gr_x, y0 + 260 * s, "N");
+
+  draw_centered_text(gr_x, y0 + 282 * s, "d");
+  draw_centered_text(gr_x, y0 + 296 * s, "B");
+
+  // --- ETIQUETAS IN / MODE / HF ONLY ---
+  gfx_setfont(5, "Arial", max(7, floor(11.0 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.94);
+  draw_centered_text(x0 + 178 * s, y0 + 142 * s, "IN");
+  draw_centered_text(x0 + 198 * s, y0 + 196 * s, "MODE");
+
+  gfx_setfont(3, "Arial", max(6, floor(9.4 * s)), 'b');
+  draw_centered_text(x0 + 178 * s, y0 + 276 * s, "HF");
+  draw_centered_text(x0 + 178 * s, y0 + 289 * s, "ONLY");
+
+  // --- ESCALA PERILLA FREQUENCY ---
+  fq_y = y0 + 384 * s;
+  r_t1 = 31 * s; r_t2 = 38 * s; r_lbl = 48 * s;
+  i = 0;
+  loop(5,
+    ang = (-135.0 + i * 67.5) * d2r;
+    gfx_set(0.76, 0.65, 0.34, 0.92);
+    draw_thick_line(cx + sin(ang) * r_t1, fq_y - cos(ang) * r_t1,
+                    cx + sin(ang) * r_t2, fq_y - cos(ang) * r_t2, 1.3 * s);
+    i += 1;
+  );
+
+  gfx_setfont(3, "Arial", max(6, floor(9.4 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.94);
+  ang = -135.0 * d2r; draw_centered_text(cx + sin(ang) * r_lbl - 4 * s, fq_y - cos(ang) * r_lbl, "800Hz");
+  ang =  -67.5 * d2r; draw_centered_text(cx + sin(ang) * r_lbl - 4 * s, fq_y - cos(ang) * r_lbl, "1.8K");
+  ang =    0.0 * d2r; draw_centered_text(cx, fq_y - r_lbl, "2.5K");
+  ang =   67.5 * d2r; draw_centered_text(cx + sin(ang) * r_lbl + 4 * s, fq_y - cos(ang) * r_lbl, "4K");
+  ang =  135.0 * d2r; draw_centered_text(cx + sin(ang) * r_lbl + 4 * s, fq_y - cos(ang) * r_lbl, "8KHz");
+
+  gfx_setfont(5, "Arial", max(7, floor(11.5 * s)), 'b');
+  draw_centered_text(cx, y0 + 440 * s, "FREQUENCY");
+
+  // --- ESCALA PERILLA RANGE (con cuña amarilla NORM) ---
+  rg_y = y0 + 510 * s;
+
+  // Cuña amarilla NORM alrededor de -45°
+  i = 0;
+  loop(14,
+    a0 = (-58.0 + i * 2.0) * d2r;
+    a1 = a0 + 2.0 * d2r;
+    gfx_set(0.84, 0.74, 0.24, 0.90);
+    gfx_triangle(cx + sin(a0) * 24 * s, rg_y - cos(a0) * 24 * s,
+                 cx + sin(a0) * 38 * s, rg_y - cos(a0) * 38 * s,
+                 cx + sin(a1) * 38 * s, rg_y - cos(a1) * 38 * s);
+    gfx_triangle(cx + sin(a0) * 24 * s, rg_y - cos(a0) * 24 * s,
+                 cx + sin(a1) * 38 * s, rg_y - cos(a1) * 38 * s,
+                 cx + sin(a1) * 24 * s, rg_y - cos(a1) * 24 * s);
+    i += 1;
+  );
+
+  // Marcas radiales de RANGE
+  i = 0;
+  loop(7,
+    ang = (-135.0 + i * 45.0) * d2r;
+    gfx_set(0.76, 0.65, 0.34, 0.92);
+    draw_thick_line(cx + sin(ang) * r_t1, rg_y - cos(ang) * r_t1,
+                    cx + sin(ang) * r_t2, rg_y - cos(ang) * r_t2, 1.3 * s);
+    i += 1;
+  );
+
+  gfx_setfont(3, "Arial", max(6, floor(9.4 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.94);
+  ang = -135.0 * d2r; draw_centered_text(cx + sin(ang) * r_lbl, rg_y - cos(ang) * r_lbl, "0dB");
+  ang =  -45.0 * d2r; draw_centered_text(cx + sin(ang) * (r_lbl + 6 * s), rg_y - cos(ang) * (r_lbl + 4 * s), "NORM");
+  ang =   45.0 * d2r; draw_centered_text(cx + sin(ang) * r_lbl, rg_y - cos(ang) * r_lbl, "10");
+  ang =  135.0 * d2r; draw_centered_text(cx + sin(ang) * r_lbl, rg_y - cos(ang) * r_lbl, "20dB");
+
+  gfx_setfont(5, "Arial", max(7, floor(11.5 * s)), 'b');
+  draw_centered_text(cx, y0 + 566 * s, "RANGE");
+
+  // --- EMBLEMA = BTONE = ---
+  draw_btone_badge(cx, y0 + 605 * s, 74 * s, 21 * s, s);
+
+  // --- PIE DE MÓDULO: DE- [tornillo] ESSER ---
+  gfx_setfont(5, "Arial", max(7, floor(11.5 * s)), 'b');
+  gfx_set(0.76, 0.65, 0.34, 0.94);
+  draw_centered_text(x0 + 74 * s, y0 + 654 * s, "DE-");
+  draw_centered_text(x0 + 224 * s, y0 + 654 * s, "ESSER");
+  draw_knurled_thumbscrew(cx, y0 + 654 * s, 16.0 * s, -0.45, s);
+
+  gfx_dest = -1;
+);
+
+
+// --- FRAME PRINCIPAL @gfx ---
+s = min(gfx_w / 300.0, gfx_h / 680.0);
+ox = (gfx_w - 300.0 * s) * 0.5;
+oy = (gfx_h - 680.0 * s) * 0.5;
+x0 = ox;
+y0 = oy;
+
+(gfx_w != cache_w || gfx_h != cache_h) ? (
+  cache_w = gfx_w;
+  cache_h = gfx_h;
+  build_static_cache(s, ox, oy);
+);
+
+gfx_dest = -1;
+gfx_mode = 0;
+gfx_a = 1.0;
+gfx_x = 0;
+gfx_y = 0;
+gfx_blit(0, 1, 0);
+
+// Coordenadas de controles activos
+d2r = $pi / 180.0;
+cx = x0 + 150 * s;
+fq_y = y0 + 384 * s;
+rg_y = y0 + 510 * s;
+knob_r = 28.0 * s;
+
+in_bx = x0 + 198 * s; in_by = y0 + 96 * s;
+md_bx = x0 + 198 * s; md_by = y0 + 236 * s;
+btn_r = 17.0 * s;
+
+// --- INTERACCIÓN CON RATÓN ---
+m_down  = mouse_cap & 1;
+m_shift = mouse_cap & 8;
+m_ctrl  = mouse_cap & 4;
+
+(m_down && !prev_m_down) ? (
+  now_t = time_precise();
+  hit_ctrl = 0;
+
+  sqrt(sqr(mouse_x - cx) + sqr(mouse_y - fq_y)) <= knob_r * 1.40 ? hit_ctrl = 1;
+  sqrt(sqr(mouse_x - cx) + sqr(mouse_y - rg_y)) <= knob_r * 1.40 ? hit_ctrl = 2;
+
+  // Botón IN
+  sqrt(sqr(mouse_x - in_bx) + sqr(mouse_y - in_by)) <= btn_r * 1.35 ? (
+    in_sw = 1 - in_sw;
+    sliderchange(4); slider_automate(slider3);
+  );
+
+  // Botón MODE (Broadband / HF ONLY)
+  sqrt(sqr(mouse_x - md_bx) + sqr(mouse_y - md_by)) <= btn_r * 1.35 ? (
+    hf_only_sw = 1 - hf_only_sw;
+    sliderchange(8); slider_automate(slider4);
+  );
+
+  // Doble clic o Ctrl+clic para resetear perillas
+  is_dbl = (hit_ctrl > 0 && hit_ctrl == last_click_ctrl && (now_t - last_click_time) < 0.32);
+  (is_dbl || (m_ctrl && hit_ctrl > 0)) ? (
+    hit_ctrl == 1 ? (
+      freq_pos = 0.5;
+      sliderchange(1); slider_automate(slider1);
+    ) : hit_ctrl == 2 ? (
+      range_pos = 0.3333;
+      sliderchange(2); slider_automate(slider2);
+    );
+    drag_ctrl = 0;
+  ) : (
+    drag_ctrl = hit_ctrl;
+    drag_start_y = mouse_y;
+    drag_start_x = mouse_x;
+    drag_ctrl == 1 ? drag_start_val = freq_pos;
+    drag_ctrl == 2 ? drag_start_val = range_pos;
+  );
+
+  last_click_time = now_t;
+  last_click_ctrl = hit_ctrl;
+);
+
+// Arrastre activo
+(m_down && drag_ctrl > 0) ? (
+  dy = drag_start_y - mouse_y;
+  dx = mouse_x - drag_start_x;
+  raw_d = dy + dx * 0.35;
+  sens = m_shift ? 0.0012 : 0.0045;
+
+  drag_ctrl == 1 ? (
+    freq_pos = clamp(drag_start_val + raw_d * sens, 0.0, 1.0);
+    sliderchange(1); slider_automate(slider1);
+  ) : drag_ctrl == 2 ? (
+    range_pos = clamp(drag_start_val + raw_d * sens, 0.0, 1.0);
+    sliderchange(2); slider_automate(slider2);
+  );
+);
+
+!m_down ? drag_ctrl = 0;
+prev_m_down = m_down;
+
+// Rueda del ratón
+mouse_wheel != 0 ? (
+  w_mul = (mouse_wheel / 120.0) * (m_shift ? 0.008 : 0.030);
+  wh_ctrl = 0;
+
+  sqrt(sqr(mouse_x - cx) + sqr(mouse_y - fq_y)) <= knob_r * 1.40 ? wh_ctrl = 1;
+  sqrt(sqr(mouse_x - cx) + sqr(mouse_y - rg_y)) <= knob_r * 1.40 ? wh_ctrl = 2;
+
+  wh_ctrl == 1 ? (
+    freq_pos = clamp(freq_pos + w_mul, 0.0, 1.0);
+    sliderchange(1); slider_automate(slider1);
+  ) : wh_ctrl == 2 ? (
+    range_pos = clamp(range_pos + w_mul, 0.0, 1.0);
+    sliderchange(2); slider_automate(slider2);
+  );
+
+  mouse_wheel = 0;
+);
+
+// --- DIBUJAR ESCALERA DE 10 LEDs GAIN REDUCTION ---
+led_x = x0 + 74 * s;
+led_r = 5.4 * s;
+draw_red_led(led_x, y0 + 84 * s,  led_r, clamp((gr_display_db - 0.3) / 0.7,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 110 * s, led_r, clamp((gr_display_db - 1.3) / 0.7,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 136 * s, led_r, clamp((gr_display_db - 2.3) / 0.7,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 162 * s, led_r, clamp((gr_display_db - 3.3) / 0.7,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 188 * s, led_r, clamp((gr_display_db - 4.8) / 1.2,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 214 * s, led_r, clamp((gr_display_db - 6.8) / 1.2,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 240 * s, led_r, clamp((gr_display_db - 8.8) / 1.2,  0.0, 1.0), s);
+draw_red_led(led_x, y0 + 266 * s, led_r, clamp((gr_display_db - 10.8) / 1.2, 0.0, 1.0), s);
+draw_red_led(led_x, y0 + 292 * s, led_r, clamp((gr_display_db - 13.5) / 1.5, 0.0, 1.0), s);
+draw_red_led(led_x, y0 + 318 * s, led_r, clamp((gr_display_db - 17.5) / 2.5, 0.0, 1.0), s);
+
+// --- DIBUJAR PULSADORES Y LEDs DE ESTADO ---
+draw_round_pushbutton(in_bx, in_by, btn_r, in_sw > 0.5, s);
+draw_red_led(x0 + 212 * s, y0 + 142 * s, 5.4 * s, in_sw > 0.5 ? 1.0 : 0.0, s);
+
+draw_round_pushbutton(md_bx, md_by, btn_r, hf_only_sw > 0.5, s);
+draw_red_led(x0 + 212 * s, y0 + 282 * s, 5.4 * s, hf_only_sw > 0.5 ? 1.0 : 0.0, s);
+
+// --- DIBUJAR PERILLAS FREQUENCY (AMARILLA) Y RANGE (GRIS OSCURO) ---
+fq_ang = (-135.0 + freq_pos * 270.0) * d2r;
+rg_ang = (-135.0 + range_pos * 270.0) * d2r;
+
+draw_902_knob(cx, fq_y, knob_r, fq_ang, 1, s);
+draw_902_knob(cx, rg_y, knob_r, rg_ang, 0, s);
+
+// Tooltip de lectura en vivo durante arrastre
+drag_ctrl >= 1 && drag_ctrl <= 2 ? (
+  drag_ctrl == 1 ? (
+    tx = cx; ty = fq_y - knob_r - 18 * s;
+    f_hz = freq_pos_to_hz(freq_pos);
+    f_hz >= 1000.0 ? sprintf(#tip_txt, "FREQ: %.2f kHz", f_hz * 0.001) : sprintf(#tip_txt, "FREQ: %.0f Hz", f_hz);
+  ) : (
+    tx = cx; ty = rg_y - knob_r - 18 * s;
+    sprintf(#tip_txt, "RANGE: %.1f dB", range_pos_to_db(range_pos));
+  );
+
+  gfx_setfont(11, "Arial", max(8, floor(10 * s)), 'b');
+  gfx_measurestr(#tip_txt, tw, th);
+  gfx_set(0.06, 0.065, 0.075, 0.94);
+  gfx_rect(tx - tw * 0.5 - 6 * s, ty - th * 0.5 - 3 * s, tw + 12 * s, th + 6 * s);
+  gfx_set(0.95, 0.92, 0.82, 1.0);
+  draw_centered_text(tx, ty, #tip_txt);
+);

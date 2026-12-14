@@ -1,0 +1,1542 @@
+desc:BTONE - Pultec EQP-1B
+author:BTONE
+version:1.0.0
+changelog:Initial ReaPack release.
+about:Pultec EQP-1B-style passive tube EQ with low boost/attenuation, high boost with bandwidth control and high attenuation.
+tags:equalizer eq pultec vintage tube passive program btone
+
+// Hidden native sliders (UI is 100% custom @gfx faceplate; full DAW automation preserved)
+slider1:low_boost=0<0,10,0.05>-Low Boost
+slider2:low_atten=0<0,10,0.05>-Low Atten
+slider3:low_freq=2<0,3,1{20 Hz,30 Hz,60 Hz,100 Hz}>-Low Freq (CPS)
+slider4:high_boost=0<0,10,0.05>-High Boost
+slider5:high_bw=0<0,10,0.05>-High Bandwidth
+slider6:high_freq=3<0,6,1{3 kHz,4 kHz,5 kHz,8 kHz,10 kHz,12 kHz,16 kHz}>-High Freq (KCS)
+slider7:high_atten=0<0,10,0.05>-High Atten
+slider8:high_atten_freq=1<0,2,1{5 kHz,10 kHz,20 kHz}>-High Atten Sel
+slider9:in_gain=0<-12,12,0.1>-Input Gain (dB)
+slider10:out_gain=0<-12,12,0.1>-Output Gain (dB)
+slider11:tube_drive=25<0,100,0.5>-Tube Drive (%)
+slider12:eq_in=1<0,1,1{OUT (Bypass),IN (Active)}>-Bypass (IN/OUT)
+
+in_pin:Left Input
+in_pin:Right Input
+out_pin:Left Output
+out_pin:Right Output
+
+options:no_meter
+options:gfx_hz=60
+
+@init
+ext_noinit = 1;
+
+function clamp(x, lo, hi) (
+  x < lo ? lo : (x > hi ? hi : x);
+);
+
+function tanh_approx(x) local(xc, e2x) (
+  xc = clamp(x, -6.0, 6.0);
+  e2x = exp(2.0 * xc);
+  (e2x - 1.0) / (e2x + 1.0);
+);
+
+// Helper: Low-shelf biquad coefficients (at oversampled rate fs2)
+function calc_low_shelf(fc, gain_db, slope, fs2) local(A, w0, cw, sw, alpha, sq, a0, inv_a0) (
+  abs(gain_db) < 0.005 ? (
+    cs_b0 = 1.0; cs_b1 = 0.0; cs_b2 = 0.0; cs_a1 = 0.0; cs_a2 = 0.0;
+  ) : (
+    A = exp(0.05756462732 * gain_db);
+    w0 = 2.0 * $pi * clamp(fc, 10.0, fs2 * 0.45) / fs2;
+    cw = cos(w0);
+    sw = sin(w0);
+    alpha = sw * 0.5 * sqrt(max(0.0001, (A + 1.0 / A) * (1.0 / slope - 1.0) + 2.0));
+    sq = 2.0 * sqrt(A) * alpha;
+
+    a0 = (A + 1.0) + (A - 1.0) * cw + sq;
+    inv_a0 = 1.0 / a0;
+    cs_b0 = (A * ((A + 1.0) - (A - 1.0) * cw + sq)) * inv_a0;
+    cs_b1 = (2.0 * A * ((A - 1.0) - (A + 1.0) * cw)) * inv_a0;
+    cs_b2 = (A * ((A + 1.0) - (A - 1.0) * cw - sq)) * inv_a0;
+    cs_a1 = (-2.0 * ((A - 1.0) + (A + 1.0) * cw)) * inv_a0;
+    cs_a2 = ((A + 1.0) + (A - 1.0) * cw - sq) * inv_a0;
+  );
+);
+
+// Helper: Peaking EQ biquad coefficients (at oversampled rate fs2)
+function calc_peaking(fc, gain_db, q, fs2) local(A, w0, cw, alpha, a0, inv_a0) (
+  abs(gain_db) < 0.005 ? (
+    cs_b0 = 1.0; cs_b1 = 0.0; cs_b2 = 0.0; cs_a1 = 0.0; cs_a2 = 0.0;
+  ) : (
+    A = exp(0.05756462732 * gain_db);
+    w0 = 2.0 * $pi * clamp(fc, 20.0, fs2 * 0.46) / fs2;
+    cw = cos(w0);
+    alpha = sin(w0) / (2.0 * max(0.25, q));
+
+    a0 = 1.0 + alpha / A;
+    inv_a0 = 1.0 / a0;
+    cs_b0 = (1.0 + alpha * A) * inv_a0;
+    cs_b1 = (-2.0 * cw) * inv_a0;
+    cs_b2 = (1.0 - alpha * A) * inv_a0;
+    cs_a1 = (-2.0 * cw) * inv_a0;
+    cs_a2 = (1.0 - alpha / A) * inv_a0;
+  );
+);
+
+// Helper: High-shelf biquad coefficients (at oversampled rate fs2)
+function calc_high_shelf(fc, gain_db, slope, fs2) local(A, w0, cw, sw, alpha, sq, a0, inv_a0) (
+  abs(gain_db) < 0.005 ? (
+    cs_b0 = 1.0; cs_b1 = 0.0; cs_b2 = 0.0; cs_a1 = 0.0; cs_a2 = 0.0;
+  ) : (
+    A = exp(0.05756462732 * gain_db);
+    w0 = 2.0 * $pi * clamp(fc, 20.0, fs2 * 0.46) / fs2;
+    cw = cos(w0);
+    sw = sin(w0);
+    alpha = sw * 0.5 * sqrt(max(0.0001, (A + 1.0 / A) * (1.0 / slope - 1.0) + 2.0));
+    sq = 2.0 * sqrt(A) * alpha;
+
+    a0 = (A + 1.0) - (A - 1.0) * cw + sq;
+    inv_a0 = 1.0 / a0;
+    cs_b0 = (A * ((A + 1.0) + (A - 1.0) * cw + sq)) * inv_a0;
+    cs_b1 = (-2.0 * A * ((A - 1.0) + (A + 1.0) * cw)) * inv_a0;
+    cs_b2 = (A * ((A + 1.0) + (A - 1.0) * cw - sq)) * inv_a0;
+    cs_a1 = (2.0 * ((A - 1.0) - (A + 1.0) * cw)) * inv_a0;
+    cs_a2 = ((A + 1.0) - (A - 1.0) * cw - sq) * inv_a0;
+  );
+);
+
+function get_cps_hz(idx) local(r) (
+  r = floor(idx + 0.5);
+  r == 0 ? 20.0 : r == 1 ? 30.0 : r == 2 ? 60.0 : 100.0;
+);
+
+function get_kcs_hz(idx) local(r) (
+  r = floor(idx + 0.5);
+  r == 0 ? 3000.0 : r == 1 ? 4000.0 : r == 2 ? 5000.0 :
+  r == 3 ? 8000.0 : r == 4 ? 10000.0 : r == 5 ? 12000.0 : 16000.0;
+);
+
+function get_ha_hz(idx) local(r) (
+  r = floor(idx + 0.5);
+  r == 0 ? 5000.0 : r == 1 ? 10000.0 : 20000.0;
+);
+
+function update_eq_coeffs() local(
+  fs2, b_norm, a_norm, hb_norm, bw_norm, ha_norm,
+  lb_db, la_db, hb_db, hb_q, ha_db, max_hb_db
+) (
+  fs2 = 2.0 * max(8000.0, srate);
+
+  b_norm  = clamp(low_boost_sm / 10.0, 0.0, 1.0);
+  a_norm  = clamp(low_atten_sm / 10.0, 0.0, 1.0);
+  hb_norm = clamp(high_boost_sm / 10.0, 0.0, 1.0);
+  bw_norm = clamp(high_bw_sm / 10.0, 0.0, 1.0);
+  ha_norm = clamp(high_atten_sm / 10.0, 0.0, 1.0);
+
+  // Authentic Pultec pot tapers & half-octave offset between Low Boost & Low Atten
+  lb_db = 13.5 * pow(b_norm, 0.78);
+  la_db = -17.5 * pow(a_norm, 1.95);
+
+  calc_low_shelf(cps_sm * 1.40, lb_db, 0.66, fs2);
+  lb_b0 = cs_b0; lb_b1 = cs_b1; lb_b2 = cs_b2; lb_a1 = cs_a1; lb_a2 = cs_a2;
+
+  calc_low_shelf(cps_sm * 2.40, la_db, 0.48, fs2);
+  la_b0 = cs_b0; la_b1 = cs_b1; la_b2 = cs_b2; la_a1 = cs_a1; la_a2 = cs_a2;
+
+  // High Boost (LC bell): Sharp (Q=2.20, 18 dB) -> Broad (Q=0.45, 13.5 dB)
+  hb_q = 2.20 * pow(0.45 / 2.20, bw_norm);
+  max_hb_db = 18.0 - 4.5 * bw_norm;
+  hb_db = max_hb_db * pow(hb_norm, 0.92);
+
+  calc_peaking(kcs_sm, hb_db, hb_q, fs2);
+  hb_b0 = cs_b0; hb_b1 = cs_b1; hb_b2 = cs_b2; hb_a1 = cs_a1; hb_a2 = cs_a2;
+
+  // High Atten (silky RC shelf up to -16 dB)
+  ha_db = -16.0 * pow(ha_norm, 1.05);
+  calc_high_shelf(ha_fc_sm * 0.78, ha_db, 0.48, fs2);
+  ha_b0 = cs_b0; ha_b1 = cs_b1; ha_b2 = cs_b2; ha_a1 = cs_a1; ha_a2 = cs_a2;
+);
+
+function init_dsp() local(K, norm, sqrt2, fc_dc) (
+  sqrt2 = 1.41421356237;
+
+  // 2x Oversampling anti-aliasing Butterworth lowpass (fc = 0.45 * srate at 2*srate)
+  K = tan($pi * 0.225);
+  norm = 1.0 / (1.0 + sqrt2 * K + K * K);
+  os_b0 = K * K * norm;
+  os_b1 = 2.0 * os_b0;
+  os_b2 = os_b0;
+  os_a1 = 2.0 * (K * K - 1.0) * norm;
+  os_a2 = (1.0 - sqrt2 * K + K * K) * norm;
+
+  // DC blocker (~10 Hz) after asymmetric tube saturation
+  fc_dc = 10.0;
+  dc_c = 1.0 - exp(-2.0 * $pi * fc_dc / max(8000.0, srate));
+
+  // Parameter smoothing (~14 ms)
+  sm_c = 1.0 - exp(-1.0 / (0.014 * max(8000.0, srate)));
+
+  // VU meter RMS pre-ballistic (~65 ms)
+  vu_rms_c = 1.0 - exp(-1.0 / (0.065 * max(8000.0, srate)));
+
+  last_srate = srate;
+  update_eq_coeffs();
+);
+
+initialized != 1 ? (
+  initialized = 1;
+  low_boost_sm  = low_boost;
+  low_atten_sm  = low_atten;
+  cps_sm        = get_cps_hz(low_freq);
+  high_boost_sm = high_boost;
+  high_bw_sm    = high_bw;
+  kcs_sm        = get_kcs_hz(high_freq);
+  high_atten_sm = high_atten;
+  ha_fc_sm      = get_ha_hz(high_atten_freq);
+  in_gain_sm    = in_gain;
+  out_gain_sm   = out_gain;
+  drive_sm      = tube_drive;
+  bypass_sm     = eq_in;
+
+  prev_in_l = 0.0; prev_in_r = 0.0;
+  up_l_x1 = 0; up_l_x2 = 0; up_l_y1 = 0; up_l_y2 = 0;
+  up_r_x1 = 0; up_r_x2 = 0; up_r_y1 = 0; up_r_y2 = 0;
+  dn_l_x1 = 0; dn_l_x2 = 0; dn_l_y1 = 0; dn_l_y2 = 0;
+  dn_r_x1 = 0; dn_r_x2 = 0; dn_r_y1 = 0; dn_r_y2 = 0;
+
+  // Passive EQ biquad states (L/R x 4 stages)
+  lb_l_x1 = 0; lb_l_x2 = 0; lb_l_y1 = 0; lb_l_y2 = 0;
+  lb_r_x1 = 0; lb_r_x2 = 0; lb_r_y1 = 0; lb_r_y2 = 0;
+  la_l_x1 = 0; la_l_x2 = 0; la_l_y1 = 0; la_l_y2 = 0;
+  la_r_x1 = 0; la_r_x2 = 0; la_r_y1 = 0; la_r_y2 = 0;
+  hb_l_x1 = 0; hb_l_x2 = 0; hb_l_y1 = 0; hb_l_y2 = 0;
+  hb_r_x1 = 0; hb_r_x2 = 0; hb_r_y1 = 0; hb_r_y2 = 0;
+  ha_l_x1 = 0; ha_l_x2 = 0; ha_l_y1 = 0; ha_l_y2 = 0;
+  ha_r_x1 = 0; ha_r_x2 = 0; ha_r_y1 = 0; ha_r_y2 = 0;
+
+  dc_l_x1 = 0; dc_l_y1 = 0;
+  dc_r_x1 = 0; dc_r_y1 = 0;
+
+  ctrl_cnt = 0;
+  out_vu_sq = 0.0;
+  vu_needle_db = -22.0;
+  vu_needle_vel = 0.0;
+  warmth_env = 0.0;
+
+  cache_w = -1; cache_h = -1;
+  vu_buf_w = -1; vu_buf_h = -1;
+  drag_ctrl = 0;
+  last_click_time = 0;
+  last_click_ctrl = 0;
+  init_dsp();
+);
+
+srate != last_srate ? init_dsp();
+
+// Triode + Transformer analog stage (2x oversampled)
+function process_tube_stage(x, drv_norm) local(pre, u, asym, sat, comp) (
+  drv_norm <= 0.002 ? (
+    x + 0.004 * x * x - 0.006 * x * x * x;
+  ) : (
+    pre = 1.0 + drv_norm * 2.15;
+    u = x * pre;
+    asym = u + (0.085 * drv_norm) * u * u - (0.028 * drv_norm) * u * u * u;
+    sat = tanh_approx(asym * 0.72) * 1.389;
+    comp = 1.0 / (1.0 + drv_norm * 0.85);
+    (0.78 * sat + 0.22 * tanh_approx(u * 0.55) * 1.818) * comp;
+  );
+);
+
+// Single 2x-oversampled sample pass through all 4 passive EQ filters + Tube stage
+function process_pultec_os(xl, xr, drv_norm) local(y) (
+  // 1. Low Boost
+  y = lb_b0 * xl + lb_b1 * lb_l_x1 + lb_b2 * lb_l_x2 - lb_a1 * lb_l_y1 - lb_a2 * lb_l_y2;
+  lb_l_x2 = lb_l_x1; lb_l_x1 = xl; lb_l_y2 = lb_l_y1; lb_l_y1 = y; xl = y;
+  y = lb_b0 * xr + lb_b1 * lb_r_x1 + lb_b2 * lb_r_x2 - lb_a1 * lb_r_y1 - lb_a2 * lb_r_y2;
+  lb_r_x2 = lb_r_x1; lb_r_x1 = xr; lb_r_y2 = lb_r_y1; lb_r_y1 = y; xr = y;
+
+  // 2. Low Atten
+  y = la_b0 * xl + la_b1 * la_l_x1 + la_b2 * la_l_x2 - la_a1 * la_l_y1 - la_a2 * la_l_y2;
+  la_l_x2 = la_l_x1; la_l_x1 = xl; la_l_y2 = la_l_y1; la_l_y1 = y; xl = y;
+  y = la_b0 * xr + la_b1 * la_r_x1 + la_b2 * la_r_x2 - la_a1 * la_r_y1 - la_a2 * la_r_y2;
+  la_r_x2 = la_r_x1; la_r_x1 = xr; la_r_y2 = la_r_y1; la_r_y1 = y; xr = y;
+
+  // 3. High Boost (LC Bell)
+  y = hb_b0 * xl + hb_b1 * hb_l_x1 + hb_b2 * hb_l_x2 - hb_a1 * hb_l_y1 - hb_a2 * hb_l_y2;
+  hb_l_x2 = hb_l_x1; hb_l_x1 = xl; hb_l_y2 = hb_l_y1; hb_l_y1 = y; xl = y;
+  y = hb_b0 * xr + hb_b1 * hb_r_x1 + hb_b2 * hb_r_x2 - hb_a1 * hb_r_y1 - hb_a2 * hb_r_y2;
+  hb_r_x2 = hb_r_x1; hb_r_x1 = xr; hb_r_y2 = hb_r_y1; hb_r_y1 = y; xr = y;
+
+  // 4. High Atten (RC Shelf)
+  y = ha_b0 * xl + ha_b1 * ha_l_x1 + ha_b2 * ha_l_x2 - ha_a1 * ha_l_y1 - ha_a2 * ha_l_y2;
+  ha_l_x2 = ha_l_x1; ha_l_x1 = xl; ha_l_y2 = ha_l_y1; ha_l_y1 = y; xl = y;
+  y = ha_b0 * xr + ha_b1 * ha_r_x1 + ha_b2 * ha_r_x2 - ha_a1 * ha_r_y1 - ha_a2 * ha_r_y2;
+  ha_r_x2 = ha_r_x1; ha_r_x1 = xr; ha_r_y2 = ha_r_y1; ha_r_y1 = y; xr = y;
+
+  // 5. Tube & Transformer Makeup Stage
+  os_out_l = process_tube_stage(xl, drv_norm);
+  os_out_r = process_tube_stage(xr, drv_norm);
+);
+
+@slider
+// Smoothly interpolated in @sample
+
+@block
+tgt_cps = get_cps_hz(low_freq);
+tgt_kcs = get_kcs_hz(high_freq);
+tgt_ha_fc = get_ha_hz(high_atten_freq);
+
+@sample
+in_l = spl0;
+in_r = spl1;
+
+low_boost_sm  += sm_c * (low_boost - low_boost_sm);
+low_atten_sm  += sm_c * (low_atten - low_atten_sm);
+cps_sm        += sm_c * (tgt_cps - cps_sm);
+high_boost_sm += sm_c * (high_boost - high_boost_sm);
+high_bw_sm    += sm_c * (high_bw - high_bw_sm);
+kcs_sm        += sm_c * (tgt_kcs - kcs_sm);
+high_atten_sm += sm_c * (high_atten - high_atten_sm);
+ha_fc_sm      += sm_c * (tgt_ha_fc - ha_fc_sm);
+in_gain_sm    += sm_c * (in_gain - in_gain_sm);
+out_gain_sm   += sm_c * (out_gain - out_gain_sm);
+drive_sm      += sm_c * (tube_drive - drive_sm);
+bypass_sm     += sm_c * (eq_in - bypass_sm);
+
+ctrl_cnt = (ctrl_cnt + 1) & 7;
+ctrl_cnt == 0 ? (
+  (abs(low_boost - low_boost_sm) > 0.0005 ||
+   abs(low_atten - low_atten_sm) > 0.0005 ||
+   abs(tgt_cps - cps_sm) > 0.05 ||
+   abs(high_boost - high_boost_sm) > 0.0005 ||
+   abs(high_bw - high_bw_sm) > 0.0005 ||
+   abs(tgt_kcs - kcs_sm) > 0.5 ||
+   abs(high_atten - high_atten_sm) > 0.0005 ||
+   abs(tgt_ha_fc - ha_fc_sm) > 0.5) ? update_eq_coeffs();
+);
+
+in_lin  = exp(0.11512925465 * in_gain_sm);
+out_lin = exp(0.11512925465 * out_gain_sm);
+drv_n   = clamp(drive_sm / 100.0, 0.0, 1.0);
+
+drv_in_l = in_l * in_lin;
+drv_in_r = in_r * in_lin;
+
+// --- 2x Oversampled Pultec Processing ---
+mid_l = 0.5 * (prev_in_l + drv_in_l);
+mid_r = 0.5 * (prev_in_r + drv_in_r);
+prev_in_l = drv_in_l;
+prev_in_r = drv_in_r;
+
+y_ul1 = os_b0 * mid_l + os_b1 * up_l_x1 + os_b2 * up_l_x2 - os_a1 * up_l_y1 - os_a2 * up_l_y2;
+up_l_x2 = up_l_x1; up_l_x1 = mid_l; up_l_y2 = up_l_y1; up_l_y1 = y_ul1;
+y_ur1 = os_b0 * mid_r + os_b1 * up_r_x1 + os_b2 * up_r_x2 - os_a1 * up_r_y1 - os_a2 * up_r_y2;
+up_r_x2 = up_r_x1; up_r_x1 = mid_r; up_r_y2 = up_r_y1; up_r_y1 = y_ur1;
+
+process_pultec_os(y_ul1, y_ur1, drv_n);
+
+d_l1 = os_b0 * os_out_l + os_b1 * dn_l_x1 + os_b2 * dn_l_x2 - os_a1 * dn_l_y1 - os_a2 * dn_l_y2;
+dn_l_x2 = dn_l_x1; dn_l_x1 = os_out_l; dn_l_y2 = dn_l_y1; dn_l_y1 = d_l1;
+d_r1 = os_b0 * os_out_r + os_b1 * dn_r_x1 + os_b2 * dn_r_x2 - os_a1 * dn_r_y1 - os_a2 * dn_r_y2;
+dn_r_x2 = dn_r_x1; dn_r_x1 = os_out_r; dn_r_y2 = dn_r_y1; dn_r_y1 = d_r1;
+
+y_ul2 = os_b0 * drv_in_l + os_b1 * up_l_x1 + os_b2 * up_l_x2 - os_a1 * up_l_y1 - os_a2 * up_l_y2;
+up_l_x2 = up_l_x1; up_l_x1 = drv_in_l; up_l_y2 = up_l_y1; up_l_y1 = y_ul2;
+y_ur2 = os_b0 * drv_in_r + os_b1 * up_r_x1 + os_b2 * up_r_x2 - os_a1 * up_r_y1 - os_a2 * up_r_y2;
+up_r_x2 = up_r_x1; up_r_x1 = drv_in_r; up_r_y2 = up_r_y1; up_r_y1 = y_ur2;
+
+process_pultec_os(y_ul2, y_ur2, drv_n);
+
+d_l2 = os_b0 * os_out_l + os_b1 * dn_l_x1 + os_b2 * dn_l_x2 - os_a1 * dn_l_y1 - os_a2 * dn_l_y2;
+dn_l_x2 = dn_l_x1; dn_l_x1 = os_out_l; dn_l_y2 = dn_l_y1; dn_l_y1 = d_l2;
+d_r2 = os_b0 * os_out_r + os_b1 * dn_r_x1 + os_b2 * dn_r_x2 - os_a1 * dn_r_y1 - os_a2 * dn_r_y2;
+dn_r_x2 = dn_r_x1; dn_r_x1 = os_out_r; dn_r_y2 = dn_r_y1; dn_r_y1 = d_r2;
+
+dc_out_l = d_l2 - dc_l_x1 + (1.0 - dc_c) * dc_l_y1;
+dc_l_x1 = d_l2; dc_l_y1 = dc_out_l;
+
+dc_out_r = d_r2 - dc_r_x1 + (1.0 - dc_c) * dc_r_y1;
+dc_r_x1 = d_r2; dc_r_y1 = dc_out_r;
+
+wet_l = dc_out_l * out_lin;
+wet_r = dc_out_r * out_lin;
+
+out_l = in_l + bypass_sm * (wet_l - in_l);
+out_r = in_r + bypass_sm * (wet_r - in_r);
+
+spl0 = out_l;
+spl1 = out_r;
+
+out_sq = 0.5 * (out_l * out_l + out_r * out_r);
+out_vu_sq += vu_rms_c * (out_sq - out_vu_sq);
+warmth_env += vu_rms_c * (min(1.0, sqrt(out_sq) * 1.4) * drv_n - warmth_env);
+
+
+// ============================================================================
+// GRAPHICS ENGINE (@gfx) - 100% SELF-CONTAINED PROCEDURAL HARDWARE GUI
+// ============================================================================
+@gfx 960 520
+
+// Helper: Draw smooth anti-aliased thick line
+function draw_thick_line(x1, y1, x2, y2, w) local(dx, dy, len, nx, ny, hw, span, passes, i, off) (
+  w <= 1.15 ? (
+    gfx_line(x1, y1, x2, y2, 1);
+  ) : w <= 5.0 ? (
+    dx = x2 - x1; dy = y2 - y1;
+    len = sqrt(dx * dx + dy * dy);
+    len > 0.0001 ? (
+      nx = -dy / len; ny = dx / len;
+      span = max(0.0, w - 1.0);
+      passes = max(2, ceil(span / 0.35) + 1);
+      i = 0;
+      loop(passes,
+        off = -span * 0.5 + span * (i / (passes - 1));
+        gfx_line(x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, 1);
+        i += 1;
+      );
+    );
+  ) : (
+    dx = x2 - x1; dy = y2 - y1;
+    len = sqrt(dx * dx + dy * dy);
+    len > 0.0001 ? (
+      hw = w * 0.5;
+      nx = -dy / len * hw; ny = dx / len * hw;
+      gfx_triangle(x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny);
+      gfx_triangle(x1 + nx, y1 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+    );
+  );
+);
+
+// Helper: Pure floating-point subpixel AA line via gfx_triangle quad
+function draw_aa_line(x1, y1, x2, y2, w) local(dx, dy, len, nx, ny, hw) (
+  dx = x2 - x1; dy = y2 - y1;
+  len = sqrt(dx * dx + dy * dy);
+  len > 0.0001 ? (
+    hw = w * 0.5;
+    nx = -dy / len * hw;
+    ny = dx / len * hw;
+    gfx_triangle(x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny);
+    gfx_triangle(x1 + nx, y1 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+  );
+);
+
+// Helper: Geometrically pure AA circular arc ribbon via subpixel gfx_triangle quads
+function draw_aa_arc(cx, cy, r, a1, a2, thick, steps) local(
+  r_in, r_out, da, i, ang0, ang1,
+  s0, c0, s1, c1,
+  x0i, y0i, x0o, y0o, x1o, y1o, x1i, y1i
+) (
+  r_in = r - thick * 0.5;
+  r_out = r + thick * 0.5;
+  da = (a2 - a1) / steps;
+  i = 0;
+  ang0 = a1;
+  s0 = sin(ang0); c0 = cos(ang0);
+  x0i = cx + s0 * r_in;  y0i = cy - c0 * r_in;
+  x0o = cx + s0 * r_out; y0o = cy - c0 * r_out;
+  loop(steps,
+    ang1 = a1 + (i + 1) * da;
+    s1 = sin(ang1); c1 = cos(ang1);
+    x1i = cx + s1 * r_in;  y1i = cy - c1 * r_in;
+    x1o = cx + s1 * r_out; y1o = cy - c1 * r_out;
+    gfx_triangle(x0i, y0i, x0o, y0o, x1o, y1o);
+    gfx_triangle(x0i, y0i, x1o, y1o, x1i, y1i);
+    x0i = x1i; y0i = y1i;
+    x0o = x1o; y0o = y1o;
+    i += 1;
+  );
+);
+
+// Helper: Draw smooth curved arc via concentric AA gfx_line rings
+function draw_arc_seg(cx, cy, r, a1, a2, thick, steps) local(
+  rings, j, rr, span, i, da, ang1, x0, y0, x1, y1
+) (
+  span = max(0.0, thick - 1.0);
+  rings = thick <= 1.15 ? 1 : max(2, ceil(span / 0.35) + 1);
+  da = (a2 - a1) / steps;
+  j = 0;
+  loop(rings,
+    rr = rings == 1 ? r : (r - span * 0.5 + span * (j / (rings - 1)));
+    i = 0;
+    x0 = cx + sin(a1) * rr;
+    y0 = cy - cos(a1) * rr;
+    loop(steps,
+      ang1 = a1 + (i + 1) * da;
+      x1 = cx + sin(ang1) * rr;
+      y1 = cy - cos(ang1) * rr;
+      gfx_line(x0, y0, x1, y1, 1);
+      x0 = x1; y0 = y1;
+      i += 1;
+    );
+    j += 1;
+  );
+);
+
+function draw_centered_text(cx, cy, str) local(tw, th) (
+  gfx_measurestr(str, tw, th);
+  gfx_x = cx - tw * 0.5;
+  gfx_y = cy - th * 0.5;
+  gfx_drawstr(str);
+);
+
+// Helper: Draw beveled Phillips screw
+function draw_phillips_screw(cx, cy, rad, ang, s) local(nx, ny, tx, ty, sx1) (
+  gfx_set(0.02, 0.03, 0.04, 0.72);
+  gfx_circle(cx + 0.8 * s, cy + 1.4 * s, rad + 1.6 * s, 1, 1);
+
+  gfx_set(0.36, 0.40, 0.43, 1.0);
+  gfx_circle(cx, cy, rad, 1, 1);
+  gfx_set(0.62, 0.66, 0.68, 1.0);
+  gfx_circle(cx - 0.6 * s, cy - 0.6 * s, rad * 0.84, 1, 1);
+  gfx_set(0.48, 0.52, 0.55, 1.0);
+  gfx_circle(cx + 0.3 * s, cy + 0.3 * s, rad * 0.68, 1, 1);
+  gfx_set(0.84, 0.87, 0.89, 0.68);
+  gfx_circle(cx - rad * 0.32, cy - rad * 0.32, rad * 0.25, 1, 1);
+
+  nx = cos(ang); ny = sin(ang);
+  tx = -ny; ty = nx;
+  sx1 = rad * 0.58;
+  gfx_set(0.11, 0.13, 0.15, 0.96);
+  draw_thick_line(cx - nx * sx1, cy - ny * sx1, cx + nx * sx1, cy + ny * sx1, 2.0 * s);
+  draw_thick_line(cx - tx * sx1, cy - ty * sx1, cx + tx * sx1, cy + ty * sx1, 2.0 * s);
+);
+
+// Helper: Draw dark brushed rack-ear mounting bolt
+function draw_rack_screw(cx, cy, rad, slot_ang, s) local(nx, ny, tx, ty, sx1) (
+  gfx_set(0.02, 0.02, 0.03, 0.85);
+  gfx_circle(cx + 1.0 * s, cy + 1.5 * s, rad + 2.0 * s, 1, 1);
+
+  gfx_set(0.24, 0.27, 0.30, 1.0);
+  gfx_circle(cx, cy, rad, 1, 1);
+  gfx_set(0.42, 0.45, 0.48, 1.0);
+  gfx_circle(cx - 0.8 * s, cy - 0.8 * s, rad * 0.84, 1, 1);
+  gfx_set(0.32, 0.35, 0.38, 1.0);
+  gfx_circle(cx + 0.4 * s, cy + 0.4 * s, rad * 0.70, 1, 1);
+  gfx_set(0.65, 0.68, 0.71, 0.55);
+  gfx_circle(cx - rad * 0.3, cy - rad * 0.35, rad * 0.22, 1, 1);
+
+  nx = cos(slot_ang); ny = sin(slot_ang);
+  tx = -ny; ty = nx;
+  sx1 = rad * 0.62;
+  gfx_set(0.08, 0.09, 0.10, 0.98);
+  draw_thick_line(cx - nx * sx1, cy - ny * sx1, cx + nx * sx1, cy + ny * sx1, 2.6 * s);
+  draw_thick_line(cx - tx * sx1, cy - ty * sx1, cx + tx * sx1, cy + ty * sx1, 2.6 * s);
+);
+
+// Helper: Draw 0..10 Pultec silkscreened dial scale
+function draw_0_10_scale(cx, cy, r_tick, r_num, s) local(
+  i, frac, ang, is_maj, r1, r2, x1, y1, x2, y2, nx, ny
+) (
+  gfx_setfont(4, "Arial", max(8, floor(11.5 * s)), 'b');
+  i = 0;
+  loop(21,
+    frac = i / 20.0;
+    ang = -2.3561945 + frac * 4.712389;
+    is_maj = (i % 2) == 0;
+    r1 = r_tick;
+    r2 = is_maj ? (r_tick + 6.5 * s) : (r_tick + 3.5 * s);
+    x1 = cx + sin(ang) * r1; y1 = cy - cos(ang) * r1;
+    x2 = cx + sin(ang) * r2; y2 = cy - cos(ang) * r2;
+
+    is_maj ? (
+      gfx_set(0.90, 0.90, 0.86, 0.92);
+      draw_thick_line(x1, y1, x2, y2, 1.3 * s);
+      sprintf(#num_s, "%d", floor(i / 2));
+      nx = cx + sin(ang) * r_num;
+      ny = cy - cos(ang) * r_num;
+      gfx_set(0.91, 0.90, 0.86, 0.95);
+      draw_centered_text(nx, ny, #num_s);
+    ) : (
+      gfx_set(0.75, 0.77, 0.78, 0.55);
+      draw_thick_line(x1, y1, x2, y2, 1.0 * s);
+    );
+    i += 1;
+  );
+);
+
+// Helper: Draw small utility knob ticks (-12..+12 or Drive)
+function draw_utility_scale(cx, cy, r_tick, is_bipolar, s) local(i, frac, ang, is_maj, r1, r2) (
+  i = 0;
+  loop(11,
+    frac = i / 10.0;
+    ang = -2.3561945 + frac * 4.712389;
+    is_maj = (i == 0 || i == 5 || i == 10);
+    r1 = r_tick;
+    r2 = is_maj ? (r_tick + 5.5 * s) : (r_tick + 3.0 * s);
+    gfx_set(0.88, 0.88, 0.85, is_maj ? 0.90 : 0.55);
+    draw_thick_line(cx + sin(ang) * r1, cy - cos(ang) * r1,
+                    cx + sin(ang) * r2, cy - cos(ang) * r2, is_maj ? 1.4 * s : 1.0 * s);
+    i += 1;
+  );
+  is_bipolar ? (
+    gfx_setfont(9, "Arial", max(7, floor(10.0 * s)), 'b');
+    gfx_set(0.88, 0.88, 0.85, 0.92);
+    draw_centered_text(cx - 21 * s, cy + 28 * s, "-12");
+    draw_centered_text(cx + 21 * s, cy + 28 * s, "+12");
+    gfx_setfont(9, "Arial", max(7, floor(9.5 * s)), 0);
+    draw_centered_text(cx, cy + 37 * s, "dB");
+  );
+);
+
+// Helper: Build static Pultec blue-slate faceplate into offscreen buffer 0
+function build_static_cache(s, ox, oy) local(
+  x0, y0, fw, fh, ear_w, hdr_h, ftr_h, i, gy, shade, rx, ry, seed,
+  vx, vy, vw, vh, ang, r_arc, idx
+) (
+  gfx_setimgdim(0, gfx_w, gfx_h);
+  gfx_dest = 0;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+
+  gfx_set(0.075, 0.085, 0.10, 1.0);
+  gfx_rect(0, 0, gfx_w, gfx_h);
+
+  x0 = ox;
+  y0 = oy + 4 * s;
+  fw = 960 * s;
+  fh = 512 * s;
+  ear_w = 46 * s;
+  hdr_h = 112 * s;
+  ftr_h = 30 * s;
+
+  gfx_set(0.015, 0.02, 0.03, 0.90);
+  gfx_rect(x0 - 4 * s, y0 - 3 * s, fw + 8 * s, fh + 10 * s);
+
+  // --- LEFT & RIGHT DARK CHARCOAL STEEL RACK EARS ---
+  gfx_gradrect(x0, y0, ear_w, fh - ftr_h,
+    0.20, 0.23, 0.26, 1.0,
+    -0.03 / ear_w, -0.03 / ear_w, -0.03 / ear_w, 0.0,
+    -0.04 / fh, -0.04 / fh, -0.04 / fh, 0.0);
+
+  gfx_gradrect(x0 + fw - ear_w, y0, ear_w, fh - ftr_h,
+    0.18, 0.21, 0.24, 1.0,
+    0.03 / ear_w, 0.03 / ear_w, 0.03 / ear_w, 0.0,
+    -0.04 / fh, -0.04 / fh, -0.04 / fh, 0.0);
+
+  // --- TOP DARK SLATE HEADER BAND ---
+  gfx_gradrect(x0 + ear_w, y0, fw - 2 * ear_w, hdr_h,
+    0.22, 0.26, 0.30, 1.0,
+    0.0, 0.0, 0.0, 0.0,
+    -0.05 / hdr_h, -0.05 / hdr_h, -0.05 / hdr_h, 0.0);
+
+  // --- MAIN VINTAGE PULTEC BLUE-GREY FACEPLATE ---
+  gfx_gradrect(x0 + ear_w, y0 + hdr_h, fw - 2 * ear_w, fh - hdr_h - ftr_h,
+    0.285, 0.375, 0.435, 1.0,
+    0.008 / fw, 0.008 / fw, 0.008 / fw, 0.0,
+    -0.045 / (fh - hdr_h), -0.05 / (fh - hdr_h), -0.055 / (fh - hdr_h), 0.0);
+
+  // --- BOTTOM FOOTER BAR ---
+  gfx_gradrect(x0, y0 + fh - ftr_h, fw, ftr_h,
+    0.15, 0.18, 0.21, 1.0,
+    0.0, 0.0, 0.0, 0.0,
+    -0.03 / ftr_h, -0.03 / ftr_h, -0.03 / ftr_h, 0.0);
+
+  // Fine horizontal brushed-metal grain across entire unit
+  i = 0;
+  seed = 409;
+  loop(floor(fh / max(1, 2 * s)),
+    gy = y0 + i * 2 * s;
+    seed = (seed * 1664525 + 1013904223) & 65535;
+    shade = (seed / 65535.0) - 0.5;
+    shade > 0 ? gfx_set(1.0, 1.0, 0.98, shade * 0.032) : gfx_set(0.0, 0.0, 0.0, -shade * 0.065);
+    gfx_line(x0, gy, x0 + fw, gy);
+    i += 1;
+  );
+
+  // Subtle metallic wear flecks along faceplate borders
+  i = 0;
+  seed = 8191;
+  loop(110,
+    seed = (seed * 1664525 + 1013904223) & 65535;
+    rx = x0 + ear_w + (seed / 65535.0) * (fw - 2 * ear_w);
+    seed = (seed * 1664525 + 1013904223) & 65535;
+    ry = y0 + hdr_h + (seed / 65535.0) * (fh - hdr_h - ftr_h);
+    gfx_set(0.75, 0.78, 0.80, 0.045);
+    gfx_circle(rx, ry, 0.9 * s, 1, 1);
+    i += 1;
+  );
+
+  // Structural bevels & seams
+  gfx_set(0.45, 0.50, 0.54, 0.65);
+  gfx_rect(x0, y0, fw, 2.0 * s);
+  gfx_set(0.04, 0.05, 0.06, 0.95);
+  gfx_rect(x0, y0 + fh - 2.5 * s, fw, 2.5 * s);
+
+  gfx_set(0.07, 0.09, 0.11, 0.92);
+  gfx_rect(x0 + ear_w, y0 + hdr_h - 1.5 * s, fw - 2 * ear_w, 2.5 * s);
+  gfx_set(0.45, 0.54, 0.60, 0.55);
+  gfx_rect(x0 + ear_w, y0 + hdr_h + 1.0 * s, fw - 2 * ear_w, 1.5 * s);
+
+  gfx_set(0.06, 0.08, 0.10, 0.92);
+  gfx_rect(x0, y0 + fh - ftr_h - 1.5 * s, fw, 2.0 * s);
+  gfx_set(0.32, 0.37, 0.41, 0.55);
+  gfx_rect(x0, y0 + fh - ftr_h + 0.5 * s, fw, 1.2 * s);
+
+  gfx_set(0.06, 0.08, 0.09, 0.92);
+  gfx_rect(x0 + ear_w - 1.5 * s, y0, 2.5 * s, fh - ftr_h);
+  gfx_set(0.40, 0.48, 0.54, 0.50);
+  gfx_rect(x0 + ear_w + 1.0 * s, y0 + hdr_h, 1.2 * s, fh - hdr_h - ftr_h);
+
+  gfx_set(0.06, 0.08, 0.09, 0.92);
+  gfx_rect(x0 + fw - ear_w - 1.0 * s, y0, 2.5 * s, fh - ftr_h);
+  gfx_set(0.35, 0.39, 0.43, 0.50);
+  gfx_rect(x0 + fw - ear_w + 1.5 * s, y0, 1.2 * s, fh - ftr_h);
+
+  // Rack ear U-cutout slots & bolts
+  gfx_set(0.06, 0.07, 0.08, 1.0);
+  gfx_circle(x0 + 14 * s, y0 + 54 * s, 11 * s, 1, 1);
+  gfx_rect(x0, y0 + 43 * s, 14 * s, 22 * s);
+  gfx_circle(x0 + 14 * s, y0 + fh - ftr_h - 68 * s, 11 * s, 1, 1);
+  gfx_rect(x0, y0 + fh - ftr_h - 79 * s, 14 * s, 22 * s);
+
+  gfx_circle(x0 + fw - 14 * s, y0 + 54 * s, 11 * s, 1, 1);
+  gfx_rect(x0 + fw - 14 * s, y0 + 43 * s, 14 * s, 22 * s);
+  gfx_circle(x0 + fw - 14 * s, y0 + fh - ftr_h - 68 * s, 11 * s, 1, 1);
+  gfx_rect(x0 + fw - 14 * s, y0 + fh - ftr_h - 79 * s, 14 * s, 22 * s);
+
+  draw_rack_screw(x0 + 18 * s, y0 + 54 * s, 9.5 * s, 0.25, s);
+  draw_rack_screw(x0 + 18 * s, y0 + fh - ftr_h - 68 * s, 9.5 * s, -0.35, s);
+  draw_rack_screw(x0 + fw - 18 * s, y0 + 54 * s, 9.5 * s, -0.20, s);
+  draw_rack_screw(x0 + fw - 18 * s, y0 + fh - ftr_h - 68 * s, 9.5 * s, 0.40, s);
+
+  // 4 Faceplate corner Phillips screws
+  draw_phillips_screw(x0 + 64 * s, y0 + hdr_h + 22 * s, 8.5 * s, 0.35, s);
+  draw_phillips_screw(x0 + fw - 64 * s, y0 + hdr_h + 22 * s, 8.5 * s, -0.45, s);
+  draw_phillips_screw(x0 + 64 * s, y0 + fh - ftr_h - 22 * s, 8.5 * s, -0.25, s);
+  draw_phillips_screw(x0 + fw - 64 * s, y0 + fh - ftr_h - 22 * s, 8.5 * s, 0.55, s);
+
+  // --- HEADER BRANDING ---
+  gfx_setfont(1, "Georgia", max(16, floor(40 * s)), 'bi');
+  gfx_set(0.04, 0.05, 0.07, 0.90);
+  gfx_x = x0 + 78 * s + 2 * s; gfx_y = y0 + 22 * s + 2 * s;
+  gfx_drawstr("BTONE");
+  gfx_set(0.92, 0.93, 0.94, 0.98);
+  gfx_x = x0 + 78 * s; gfx_y = y0 + 22 * s;
+  gfx_drawstr("BTONE");
+
+  gfx_setfont(2, "Arial", max(7, floor(10.5 * s)), 'b');
+  gfx_set(0.78, 0.82, 0.85, 0.90);
+  gfx_x = x0 + 114 * s; gfx_y = y0 + 76 * s;
+  gfx_drawstr("SOLID STATE & TUBE EMULATION  •  REAPER NATIVE EEL2");
+
+  gfx_setfont(3, "Georgia", max(14, floor(32 * s)), 'b');
+  gfx_set(0.04, 0.05, 0.07, 0.85);
+  draw_centered_text(x0 + 790 * s + 1.5 * s, y0 + 36 * s + 1.5 * s, "Pulteq EQP-1B");
+  gfx_set(0.94, 0.91, 0.83, 0.98);
+  draw_centered_text(x0 + 790 * s, y0 + 36 * s, "Pulteq EQP-1B");
+
+  gfx_setfont(2, "Arial", max(8, floor(11.5 * s)), 'b');
+  gfx_set(0.84, 0.85, 0.84, 0.92);
+  draw_centered_text(x0 + 790 * s, y0 + 62 * s, "PROGRAM EQUALIZER");
+
+  gfx_set(0.08, 0.10, 0.12, 0.85);
+  gfx_rect(x0 + 728 * s, y0 + 76 * s, 124 * s, 16 * s);
+  gfx_set(0.68, 0.72, 0.75, 0.92);
+  gfx_rect(x0 + 729 * s, y0 + 77 * s, 122 * s, 14 * s);
+  gfx_setfont(9, "Arial", max(7, floor(9.0 * s)), 'b');
+  gfx_set(0.14, 0.17, 0.20, 0.95);
+  draw_centered_text(x0 + 790 * s, y0 + 84 * s, "BY BTONE AUDIO LA85");
+
+  // --- ETCHED VERTICAL SECTION DIVIDERS ---
+  gfx_set(0.16, 0.22, 0.27, 0.65);
+  gfx_rect(x0 + 276 * s, y0 + hdr_h + 24 * s, 1.5 * s, fh - hdr_h - ftr_h - 48 * s);
+  gfx_rect(x0 + 496 * s, y0 + hdr_h + 24 * s, 1.5 * s, fh - hdr_h - ftr_h - 48 * s);
+  gfx_rect(x0 + 658 * s, y0 + hdr_h + 24 * s, 1.5 * s, fh - hdr_h - ftr_h - 48 * s);
+
+  gfx_set(0.46, 0.56, 0.63, 0.40);
+  gfx_rect(x0 + 277.5 * s, y0 + hdr_h + 24 * s, 1.0 * s, fh - hdr_h - ftr_h - 48 * s);
+  gfx_rect(x0 + 497.5 * s, y0 + hdr_h + 24 * s, 1.0 * s, fh - hdr_h - ftr_h - 48 * s);
+  gfx_rect(x0 + 659.5 * s, y0 + hdr_h + 24 * s, 1.0 * s, fh - hdr_h - ftr_h - 48 * s);
+
+  // --- SECTION HEADERS ---
+  gfx_setfont(5, "Arial", max(9, floor(13.5 * s)), 'b');
+  gfx_set(0.91, 0.91, 0.87, 0.96);
+  draw_centered_text(x0 + 162 * s, y0 + 144 * s, "LOW FREQUENCY");
+  draw_centered_text(x0 + 386 * s, y0 + 144 * s, "HIGH FREQUENCY");
+  draw_centered_text(x0 + 577 * s, y0 + 137 * s, "HIGH FREQUENCY");
+  draw_centered_text(x0 + 577 * s, y0 + 151 * s, "ATTENUATION");
+  draw_centered_text(x0 + 785 * s, y0 + 144 * s, "MASTER & UTILITY");
+
+  // --- SECTION 1: LOW FREQUENCY SCALES & LABELS ---
+  gfx_setfont(4, "Arial", max(8, floor(11.8 * s)), 'b');
+  gfx_set(0.90, 0.90, 0.86, 0.95);
+  draw_centered_text(x0 + 108 * s, y0 + 174 * s, "BOOST");
+  draw_centered_text(x0 + 216 * s, y0 + 174 * s, "ATTEN");
+  draw_0_10_scale(x0 + 108 * s, y0 + 230 * s, 35.5 * s, 48.0 * s, s);
+  draw_0_10_scale(x0 + 216 * s, y0 + 230 * s, 35.5 * s, 48.0 * s, s);
+
+  draw_centered_text(x0 + 162 * s, y0 + 318 * s, "CPS");
+  draw_centered_text(x0 + 162 * s, y0 + 440 * s, "Hz");
+  r_arc = 43 * s;
+  idx = 0;
+  loop(4,
+    ang = (-54.0 + idx * 36.0) * ($pi / 180.0);
+    idx == 0 ? sprintf(#f_lbl, "20") : idx == 1 ? sprintf(#f_lbl, "30") : idx == 2 ? sprintf(#f_lbl, "60") : sprintf(#f_lbl, "100");
+    draw_centered_text(x0 + 162 * s + sin(ang) * r_arc, y0 + 386 * s - cos(ang) * r_arc, #f_lbl);
+    idx += 1;
+  );
+
+  // --- SECTION 2: HIGH FREQUENCY SCALES & LABELS ---
+  draw_centered_text(x0 + 332 * s, y0 + 174 * s, "BOOST");
+  draw_centered_text(x0 + 440 * s, y0 + 174 * s, "BANDWIDTH");
+  draw_0_10_scale(x0 + 332 * s, y0 + 230 * s, 35.5 * s, 48.0 * s, s);
+  draw_0_10_scale(x0 + 440 * s, y0 + 230 * s, 35.5 * s, 48.0 * s, s);
+
+  gfx_setfont(9, "Arial", max(7, floor(9.5 * s)), 'b');
+  gfx_set(0.86, 0.87, 0.85, 0.88);
+  draw_centered_text(x0 + 406 * s, y0 + 286 * s, "SHARP");
+  draw_centered_text(x0 + 474 * s, y0 + 286 * s, "BROAD");
+
+  gfx_setfont(4, "Arial", max(8, floor(11.8 * s)), 'b');
+  gfx_set(0.90, 0.90, 0.86, 0.95);
+  draw_centered_text(x0 + 386 * s, y0 + 318 * s, "KCS");
+  draw_centered_text(x0 + 386 * s, y0 + 440 * s, "kHz");
+  r_arc = 44 * s;
+  idx = 0;
+  loop(7,
+    ang = (-108.0 + idx * 36.0) * ($pi / 180.0);
+    idx == 0 ? sprintf(#f_lbl, "3") : idx == 1 ? sprintf(#f_lbl, "4") : idx == 2 ? sprintf(#f_lbl, "5") :
+    idx == 3 ? sprintf(#f_lbl, "8") : idx == 4 ? sprintf(#f_lbl, "10") : idx == 5 ? sprintf(#f_lbl, "12") : sprintf(#f_lbl, "16");
+    draw_centered_text(x0 + 386 * s + sin(ang) * r_arc, y0 + 386 * s - cos(ang) * r_arc, #f_lbl);
+    idx += 1;
+  );
+
+  // --- SECTION 3: HIGH FREQUENCY ATTENUATION SCALES & LABELS ---
+  draw_centered_text(x0 + 577 * s, y0 + 174 * s, "ATTEN");
+  draw_0_10_scale(x0 + 577 * s, y0 + 230 * s, 35.5 * s, 48.0 * s, s);
+
+  draw_centered_text(x0 + 577 * s, y0 + 318 * s, "ATTEN SEL");
+  draw_centered_text(x0 + 577 * s, y0 + 440 * s, "kHz");
+  r_arc = 43 * s;
+  idx = 0;
+  loop(3,
+    ang = (-45.0 + idx * 45.0) * ($pi / 180.0);
+    idx == 0 ? sprintf(#f_lbl, "5") : idx == 1 ? sprintf(#f_lbl, "10") : sprintf(#f_lbl, "20");
+    draw_centered_text(x0 + 577 * s + sin(ang) * r_arc, y0 + 386 * s - cos(ang) * r_arc, #f_lbl);
+    idx += 1;
+  );
+
+  // --- SECTION 4: MASTER & UTILITY HOUSING & LABELS ---
+  vx = x0 + 678 * s; vy = y0 + 178 * s; vw = 122 * s; vh = 112 * s;
+  gfx_set(0.03, 0.04, 0.05, 0.78);
+  gfx_rect(vx + 2 * s, vy + 3 * s, vw + 2 * s, vh + 2 * s);
+  gfx_gradrect(vx, vy, vw, vh,
+    0.20, 0.22, 0.24, 1.0,
+    -0.03 / vw, -0.03 / vw, -0.03 / vw, 0.0,
+    -0.08 / vh, -0.08 / vh, -0.08 / vh, 0.0);
+  gfx_set(0.36, 0.39, 0.42, 0.70);
+  gfx_rect(vx, vy, vw, 1.5 * s);
+  gfx_set(0.05, 0.06, 0.07, 0.95);
+  gfx_rect(vx, vy + vh - 2 * s, vw, 2 * s);
+  draw_phillips_screw(vx + 7 * s, vy + 7 * s, 3.6 * s, 0.4, s);
+  draw_phillips_screw(vx + vw - 7 * s, vy + 7 * s, 3.6 * s, -0.3, s);
+  draw_phillips_screw(vx + 7 * s, vy + vh - 7 * s, 3.6 * s, -0.5, s);
+  draw_phillips_screw(vx + vw - 7 * s, vy + vh - 7 * s, 3.6 * s, 0.2, s);
+
+  gfx_setfont(4, "Arial", max(8, floor(11.5 * s)), 'b');
+  gfx_set(0.90, 0.90, 0.86, 0.95);
+  draw_centered_text(x0 + 852 * s, y0 + 174 * s, "BYPASS");
+  gfx_setfont(9, "Arial", max(7, floor(9.8 * s)), 'b');
+  draw_centered_text(x0 + 852 * s, y0 + 190 * s, "IN / OUT");
+  draw_centered_text(x0 + 852 * s, y0 + 256 * s, "POWER");
+
+  gfx_setfont(4, "Arial", max(8, floor(10.8 * s)), 'b');
+  gfx_set(0.90, 0.90, 0.86, 0.95);
+  draw_centered_text(x0 + 704 * s, y0 + 356 * s, "INPUT");
+  draw_centered_text(x0 + 704 * s, y0 + 369 * s, "GAIN");
+  draw_centered_text(x0 + 778 * s, y0 + 356 * s, "OUTPUT");
+  draw_centered_text(x0 + 778 * s, y0 + 369 * s, "GAIN");
+  draw_centered_text(x0 + 852 * s, y0 + 356 * s, "TUBE");
+  draw_centered_text(x0 + 852 * s, y0 + 369 * s, "DRIVE");
+
+  draw_utility_scale(x0 + 704 * s, y0 + 412 * s, 22 * s, 1, s);
+  draw_utility_scale(x0 + 778 * s, y0 + 412 * s, 22 * s, 1, s);
+  draw_utility_scale(x0 + 852 * s, y0 + 412 * s, 22 * s, 0, s);
+
+  gfx_setfont(9, "Arial", max(7, floor(9.5 * s)), 'b');
+  gfx_set(0.88, 0.88, 0.85, 0.90);
+  draw_centered_text(x0 + 858 * s, y0 + 448 * s, "WARMTH");
+
+  gfx_dest = -1;
+);
+
+// Helper: Draw classic 6-fluted black Pultec/Davies rotary knob
+function draw_pultec_knob(cx, cy, rad, ang, s) local(
+  segs, i, phi0, phi1, dphi, r0, r1, x0, y0, x1, y1,
+  rel0, flute0, flute1, slope, norm_ang, light_dot, shade, spec,
+  r_cap, r_in, nx, ny, k, t, r_dome
+) (
+  gfx_set(0.01, 0.015, 0.025, 0.42);
+  gfx_circle(cx + 4.5 * s, cy + 6.5 * s, rad * 1.02, 1, 1);
+  gfx_set(0.01, 0.015, 0.025, 0.56);
+  gfx_circle(cx + 2.0 * s, cy + 3.2 * s, rad * 0.98, 1, 1);
+
+  gfx_set(0.06, 0.065, 0.075, 1.0);
+  gfx_circle(cx, cy, rad * 0.92, 1, 1);
+
+  segs = 144;
+  dphi = (2.0 * $pi) / segs;
+  i = 0;
+  loop(segs,
+    phi0 = i * dphi;
+    phi1 = phi0 + dphi;
+    rel0 = phi0 - ang;
+
+    flute0 = cos(6.0 * rel0);
+    flute1 = cos(6.0 * (phi1 - ang));
+    r0 = rad * (0.915 + 0.085 * flute0);
+    r1 = rad * (0.915 + 0.085 * flute1);
+
+    x0 = cx + sin(phi0) * (r0 - 0.4 * s);
+    y0 = cy - cos(phi0) * (r0 - 0.4 * s);
+    x1 = cx + sin(phi1) * (r1 - 0.4 * s);
+    y1 = cy - cos(phi1) * (r1 - 0.4 * s);
+
+    slope = (r1 - r0) / (rad * dphi);
+    norm_ang = (phi0 + phi1) * 0.5 - atan2(slope, 1.0);
+    light_dot = cos(norm_ang + 0.75);
+
+    shade = 0.085 + 0.115 * max(0.0, light_dot) + 0.03 * (0.5 + 0.5 * flute0);
+    spec = pow(max(0.0, light_dot), 5.0) * 0.22;
+    gfx_set(shade + spec, shade + spec, shade + spec * 1.02, 1.0);
+    gfx_triangle(cx, cy, x0, y0, x1, y1);
+    i += 1;
+  );
+
+  i = 0;
+  loop(segs,
+    phi0 = i * dphi;
+    phi1 = phi0 + dphi;
+    r0 = rad * (0.915 + 0.085 * cos(6.0 * (phi0 - ang)));
+    r1 = rad * (0.915 + 0.085 * cos(6.0 * (phi1 - ang)));
+    x0 = cx + sin(phi0) * r0; y0 = cy - cos(phi0) * r0;
+    x1 = cx + sin(phi1) * r1; y1 = cy - cos(phi1) * r1;
+    gfx_set(0.03, 0.035, 0.04, 0.96);
+    draw_thick_line(x0, y0, x1, y1, 1.2 * s);
+    i += 1;
+  );
+
+  r_cap = rad * 0.72;
+  gfx_set(0.04, 0.045, 0.05, 1.0);
+  gfx_circle(cx, cy, r_cap + 1.5 * s, 1, 1);
+
+  gfx_set(0.14, 0.15, 0.165, 1.0);
+  gfx_circle(cx, cy, r_cap, 1, 1);
+
+  gfx_set(0.38, 0.40, 0.43, 0.78);
+  draw_arc_seg(cx, cy, r_cap - 0.6 * s, -2.35, 0.78, 1.4 * s, 56);
+  gfx_set(0.04, 0.045, 0.05, 0.90);
+  draw_arc_seg(cx, cy, r_cap - 0.6 * s, 0.78, 3.93, 1.4 * s, 56);
+
+  r_in = rad * 0.56;
+  gfx_set(0.10, 0.11, 0.125, 1.0);
+  gfx_circle(cx, cy, r_in, 1, 1);
+
+  k = 0;
+  loop(6,
+    t = k / 5.0;
+    r_dome = r_in * (0.88 - t * 0.60);
+    gfx_set(0.24 + t * 0.12, 0.25 + t * 0.12, 0.27 + t * 0.12, 0.14);
+    gfx_circle(cx - (0.6 + t * 1.2) * s, cy - (0.6 + t * 1.2) * s, r_dome, 1, 1);
+    k += 1;
+  );
+
+  gfx_set(0.32, 0.34, 0.37, 0.40);
+  draw_arc_seg(cx, cy, r_in, -2.35, 0.78, 1.0 * s, 48);
+
+  nx = sin(ang); ny = -cos(ang);
+  gfx_set(0.95, 0.95, 0.92, 0.98);
+  draw_thick_line(cx + nx * (r_cap + 1.0 * s), cy + ny * (r_cap + 1.0 * s),
+                  cx + nx * rad * 0.90, cy + ny * rad * 0.90,
+                  rad > 28 * s ? 2.6 * s : 2.1 * s);
+);
+
+// Helper: Draw vintage selector bar-pointer knob (CPS, KCS, ATTEN SEL)
+function draw_selector_knob(cx, cy, rad, ang, s) local(
+  nx, ny, tx, ty, bx1, by1, bx2, by2, bx3, by3, bx4, by4, bw1, bw2, l1, l2
+) (
+  gfx_set(0.01, 0.015, 0.025, 0.45);
+  gfx_circle(cx + 4.0 * s, cy + 5.5 * s, rad * 1.03, 1, 1);
+
+  gfx_set(0.05, 0.055, 0.065, 1.0);
+  gfx_circle(cx, cy, rad, 1, 1);
+  gfx_set(0.14, 0.15, 0.17, 1.0);
+  gfx_circle(cx, cy, rad * 0.88, 1, 1);
+  gfx_set(0.35, 0.37, 0.40, 0.70);
+  draw_arc_seg(cx, cy, rad * 0.88, -2.35, 0.78, 1.2 * s, 48);
+
+  nx = sin(ang); ny = -cos(ang);
+  tx = cos(ang); ty = sin(ang);
+
+  l1 = rad * 0.98;
+  l2 = rad * 0.82;
+  bw1 = 3.6 * s;
+  bw2 = 7.2 * s;
+
+  bx1 = cx + nx * l1 - tx * bw1; by1 = cy + ny * l1 - ty * bw1;
+  bx2 = cx + nx * l1 + tx * bw1; by2 = cy + ny * l1 + ty * bw1;
+  bx3 = cx - nx * l2 + tx * bw2; by3 = cy - ny * l2 + ty * bw2;
+  bx4 = cx - nx * l2 - tx * bw2; by4 = cy - ny * l2 - ty * bw2;
+
+  gfx_set(0.02, 0.025, 0.03, 0.55);
+  gfx_triangle(bx1 + 2*s, by1 + 3*s, bx2 + 2*s, by2 + 3*s, bx3 + 2*s, by3 + 3*s);
+  gfx_triangle(bx1 + 2*s, by1 + 3*s, bx3 + 2*s, by3 + 3*s, bx4 + 2*s, by4 + 3*s);
+
+  gfx_set(0.16, 0.17, 0.19, 1.0);
+  gfx_triangle(bx1, by1, bx2, by2, bx3, by3);
+  gfx_triangle(bx1, by1, bx3, by3, bx4, by4);
+
+  gfx_set(0.32, 0.34, 0.37, 0.65);
+  draw_thick_line(cx + nx * l1, cy + ny * l1, cx - nx * l2, cy - ny * l2, 3.0 * s);
+
+  gfx_set(0.95, 0.95, 0.92, 0.98);
+  draw_thick_line(cx + nx * (rad * 0.25), cy + ny * (rad * 0.25),
+                  cx + nx * (l1 - 1.5 * s), cy + ny * (l1 - 1.5 * s), 2.2 * s);
+);
+
+// Helper: Draw 3D chrome bat-handle toggle switch
+function draw_toggle_switch(cx, cy, state, s) local(
+  i, a0, a1, hx0, hy0, hx1, hy1, dir, tip_x, tip_y, sh_x, sh_y
+) (
+  gfx_set(0.03, 0.035, 0.04, 0.78);
+  gfx_circle(cx + 1.0 * s, cy + 1.5 * s, 14.5 * s, 1, 1);
+
+  i = 0;
+  loop(6,
+    a0 = i * ($pi / 3.0) + ($pi / 6.0);
+    a1 = a0 + ($pi / 3.0);
+    hx0 = cx + cos(a0) * 13.5 * s; hy0 = cy + sin(a0) * 13.5 * s;
+    hx1 = cx + cos(a1) * 13.5 * s; hy1 = cy + sin(a1) * 13.5 * s;
+    gfx_set(0.58 - 0.12 * cos(a0 + 0.8), 0.57 - 0.12 * cos(a0 + 0.8), 0.54 - 0.12 * cos(a0 + 0.8), 1.0);
+    gfx_triangle(cx, cy, hx0, hy0, hx1, hy1);
+    i += 1;
+  );
+
+  gfx_set(0.76, 0.75, 0.72, 1.0);
+  gfx_circle(cx, cy, 9.6 * s, 1, 1);
+  gfx_set(0.36, 0.36, 0.34, 1.0);
+  gfx_circle(cx, cy, 7.0 * s, 1, 1);
+  gfx_set(0.14, 0.14, 0.13, 1.0);
+  gfx_circle(cx, cy, 4.8 * s, 1, 1);
+
+  dir = state > 0.5 ? -1.0 : 1.0;
+  tip_x = cx;
+  tip_y = cy + dir * 19.0 * s;
+  sh_x = tip_x + 6.0 * s;
+  sh_y = tip_y + 3.5 * s;
+
+  gfx_set(0.02, 0.02, 0.02, 0.45);
+  draw_thick_line(cx + 1.5 * s, cy + 1.5 * s, sh_x, sh_y, 5.5 * s);
+  gfx_circle(sh_x, sh_y, 3.4 * s, 1, 1);
+
+  gfx_set(0.46, 0.45, 0.42, 1.0);
+  gfx_triangle(cx - 3.2 * s, cy, cx + 3.2 * s, cy, tip_x + 5.2 * s, tip_y);
+  gfx_triangle(cx - 3.2 * s, cy, tip_x + 5.2 * s, tip_y, tip_x - 5.2 * s, tip_y);
+
+  gfx_set(0.85, 0.84, 0.81, 0.95);
+  gfx_triangle(cx - 2.4 * s, cy, cx + 0.8 * s, cy, tip_x + 1.4 * s, tip_y);
+  gfx_triangle(cx - 2.4 * s, cy, tip_x + 1.4 * s, tip_y, tip_x - 4.2 * s, tip_y);
+
+  gfx_set(0.56, 0.55, 0.52, 1.0);
+  gfx_circle(tip_x, tip_y, 5.4 * s, 1, 1);
+  gfx_set(0.89, 0.88, 0.85, 0.95);
+  gfx_circle(tip_x - 1.2 * s, tip_y - 1.2 * s, 3.4 * s, 1, 1);
+  gfx_set(0.98, 0.98, 0.96, 0.90);
+  gfx_circle(tip_x - 2.0 * s, tip_y - 2.0 * s, 1.4 * s, 1, 1);
+);
+
+// Helper: Draw amber/orange faceted Power Jewel Pilot Lamp
+function draw_pilot_lamp(cx, cy, active, s) local(r, i, t, rad_g, alp, cr, cg, cb) (
+  r = 11.5 * s;
+
+  active > 0.5 ? (
+    i = 0;
+    loop(28,
+      t = i / 27.0;
+      rad_g = r * (3.2 - t * 2.15);
+      alp = 0.030 * (0.15 + 0.85 * t * t);
+      gfx_set(0.98, 0.44, 0.12, alp);
+      gfx_circle(cx, cy, rad_g, 1, 1);
+      i += 1;
+    );
+  );
+
+  gfx_set(0.04, 0.04, 0.045, 0.78);
+  gfx_circle(cx + 0.8 * s, cy + 1.6 * s, r + 3.8 * s, 1, 1);
+  gfx_set(0.54, 0.52, 0.48, 1.0);
+  gfx_circle(cx, cy, r + 2.8 * s, 1, 1);
+  gfx_set(0.82, 0.80, 0.75, 1.0);
+  gfx_circle(cx - 0.6 * s, cy - 0.6 * s, r + 1.6 * s, 1, 1);
+  gfx_set(0.28, 0.27, 0.25, 1.0);
+  gfx_circle(cx, cy, r + 0.4 * s, 1, 1);
+
+  active > 0.5 ? (
+    i = 0;
+    loop(16,
+      t = i / 15.0;
+      rad_g = r * (0.93 - t * 0.76);
+      cr = 0.52 + t * 0.48;
+      cg = 0.12 + pow(t, 1.35) * 0.78;
+      cb = 0.04 + pow(t, 2.0) * 0.55;
+      gfx_set(cr, cg, cb, 1.0);
+      gfx_circle(cx - t * 1.0 * s, cy - t * 1.0 * s, rad_g, 1, 1);
+      i += 1;
+    );
+    gfx_set(1.0, 0.98, 0.92, 0.88);
+    gfx_circle(cx - 2.8 * s, cy - 2.8 * s, r * 0.14, 1, 1);
+  ) : (
+    i = 0;
+    loop(10,
+      t = i / 9.0;
+      rad_g = r * (0.92 - t * 0.62);
+      gfx_set(0.28 + t * 0.20, 0.09 + t * 0.08, 0.04 + t * 0.04, 1.0);
+      gfx_circle(cx - t * 1.0 * s, cy - t * 1.0 * s, rad_g, 1, 1);
+      i += 1;
+    );
+    gfx_set(0.85, 0.75, 0.70, 0.35);
+    gfx_circle(cx - 2.5 * s, cy - 2.5 * s, r * 0.15, 1, 1);
+  );
+);
+
+// Helper: Draw small amber WARMTH LED next to Tube Drive
+function draw_warmth_led(cx, cy, amt, s) local(r, i, t, rad_g, alp) (
+  r = 3.2 * s;
+  amt > 0.02 ? (
+    i = 0;
+    loop(10,
+      t = i / 9.0;
+      rad_g = r * (3.4 - t * 2.2);
+      alp = amt * 0.055 * (0.2 + 0.8 * t * t);
+      gfx_set(1.0, 0.54, 0.14, alp);
+      gfx_circle(cx, cy, rad_g, 1, 1);
+      i += 1;
+    );
+  );
+  gfx_set(0.14, 0.16, 0.18, 1.0);
+  gfx_circle(cx, cy, r + 1.0 * s, 1, 1);
+  gfx_set(0.32 + amt * 0.68, 0.16 + amt * 0.48, 0.06 + amt * 0.14, 1.0);
+  gfx_circle(cx, cy, r, 1, 1);
+  gfx_set(1.0, 0.92, 0.72, 0.35 + amt * 0.55);
+  gfx_circle(cx - 0.8 * s, cy - 0.8 * s, r * 0.35, 1, 1);
+);
+
+// Helper: Map dB (-22 .. +3) to VU needle angle (-37 deg .. +32 deg) matching dial ticks
+function db_to_vu_angle(db) local(d, deg) (
+  d = clamp(db, -22.0, 3.2);
+  d < -20.0 ? (
+    deg = -37.0 + ((d + 22.0) / 2.0) * 3.0;
+  ) : d < -10.0 ? (
+    deg = -34.0 + ((d + 20.0) / 10.0) * 7.5;
+  ) : d < -7.0 ? (
+    deg = -26.5 + ((d + 10.0) / 3.0) * 6.5;
+  ) : d < -5.0 ? (
+    deg = -20.0 + ((d + 7.0) / 2.0) * 6.5;
+  ) : d < -3.0 ? (
+    deg = -13.5 + ((d + 5.0) / 2.0) * 6.5;
+  ) : d < -2.0 ? (
+    deg = -7.0 + (d + 3.0) * 6.0;
+  ) : d < -1.0 ? (
+    deg = -1.0 + (d + 2.0) * 6.0;
+  ) : d < 0.0 ? (
+    deg = 5.0 + (d + 1.0) * 6.0;
+  ) : (
+    deg = 11.0 + d * 7.0;
+  );
+  deg * ($pi / 180.0);
+);
+
+// Helper: Draw warm amber vintage OUTPUT LEVEL VU Meter at 2x supersampled resolution
+function draw_vu_meter(x0, y0, s, needle_db, lit) local(
+  wx, wy, ww, wh, iw, ih, ss, i, t, rad_g, alp,
+  piv_x, piv_y, r_arc, r_num, ang, nx, ny, tx, ty, n_len, tip_x, tip_y, d2r
+) (
+  wx = floor(x0 + 690 * s);
+  wy = floor(y0 + 190 * s);
+  ww = max(16, ceil(98 * s));
+  wh = max(16, ceil(88 * s));
+
+  iw = ww * 2;
+  ih = wh * 2;
+  ss = s * 2.0;
+
+  (iw != vu_buf_w || ih != vu_buf_h) ? (
+    vu_buf_w = iw; vu_buf_h = ih;
+    gfx_setimgdim(1, iw, ih);
+  );
+
+  gfx_dest = 1;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+
+  lit > 0.5 ? (
+    gfx_set(0.84, 0.72, 0.48, 1.0);
+    gfx_rect(0, 0, iw, ih);
+    i = 0;
+    loop(24,
+      t = i / 23.0;
+      rad_g = (74.0 - t * 60.0) * ss;
+      alp = 0.042 * (0.2 + 0.8 * t);
+      gfx_set(1.0, 0.92, 0.68, alp);
+      gfx_circle(iw * 0.5, ih * 0.72, rad_g, 1, 1);
+      i += 1;
+    );
+  ) : (
+    gfx_set(0.55, 0.50, 0.39, 1.0);
+    gfx_rect(0, 0, iw, ih);
+  );
+
+  gfx_gradrect(0, 0, iw, 9 * ss, 0.12, 0.09, 0.05, 0.35, 0,0,0,0, 0,0,0, -0.35 / (9 * ss));
+  gfx_gradrect(0, 0, 6 * ss, ih, 0.12, 0.09, 0.05, 0.22, 0,0,0, -0.22 / (6 * ss), 0,0,0,0);
+  gfx_gradrect(iw - 6 * ss, 0, 6 * ss, ih, 0.12, 0.09, 0.05, 0.0, 0,0,0, 0.22 / (6 * ss), 0,0,0,0);
+
+  d2r = $pi / 180.0;
+  piv_x = iw * 0.5;
+  piv_y = ih + 2.0 * ss;
+  r_arc = 57.0 * ss;
+  r_num = 66.5 * ss;
+
+  // Geometrically pure AA black arc (-34 deg .. +11 deg) and red arc (+11 deg .. +32 deg)
+  gfx_set(0.15, 0.12, 0.09, 0.96);
+  draw_aa_arc(piv_x, piv_y, r_arc, -34.0 * d2r, 11.0 * d2r, 1.25 * ss, 80);
+
+  gfx_set(0.76, 0.15, 0.10, 0.98);
+  draw_aa_arc(piv_x, piv_y, r_arc, 11.0 * d2r, 32.0 * d2r, 1.65 * ss, 44);
+
+  // Crisp AA ticks & well-spaced scale numbers (-20, 10, 7, 5, 3, 2, 1, 0, 1, 2, 3)
+  gfx_setfont(8, "Arial", max(9, floor(6.7 * ss)), 'b');
+  gfx_set(0.15, 0.12, 0.09, 0.96);
+  ang = -34.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+4.2*ss), piv_y-cos(ang)*(r_arc+4.2*ss), 1.15*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "-20");
+  ang = -26.5 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+3.6*ss), piv_y-cos(ang)*(r_arc+3.6*ss), 1.00*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "10");
+  ang = -20.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+3.6*ss), piv_y-cos(ang)*(r_arc+3.6*ss), 1.00*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "7");
+  ang = -13.5 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+3.6*ss), piv_y-cos(ang)*(r_arc+3.6*ss), 1.00*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "5");
+  ang =  -7.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+4.0*ss), piv_y-cos(ang)*(r_arc+4.0*ss), 1.10*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "3");
+  ang =  -1.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+3.6*ss), piv_y-cos(ang)*(r_arc+3.6*ss), 1.00*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "2");
+  ang =   5.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.2*ss), piv_y-cos(ang)*(r_arc-0.2*ss), piv_x+sin(ang)*(r_arc+3.6*ss), piv_y-cos(ang)*(r_arc+3.6*ss), 1.00*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "1");
+  ang =  11.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.3*ss), piv_y-cos(ang)*(r_arc-0.3*ss), piv_x+sin(ang)*(r_arc+4.4*ss), piv_y-cos(ang)*(r_arc+4.4*ss), 1.25*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "0");
+
+  gfx_set(0.76, 0.15, 0.10, 0.98);
+  ang =  18.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.3*ss), piv_y-cos(ang)*(r_arc-0.3*ss), piv_x+sin(ang)*(r_arc+4.2*ss), piv_y-cos(ang)*(r_arc+4.2*ss), 1.15*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "1");
+  ang =  25.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.3*ss), piv_y-cos(ang)*(r_arc-0.3*ss), piv_x+sin(ang)*(r_arc+4.2*ss), piv_y-cos(ang)*(r_arc+4.2*ss), 1.15*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "2");
+  ang =  32.0 * d2r; draw_aa_line(piv_x+sin(ang)*(r_arc-0.3*ss), piv_y-cos(ang)*(r_arc-0.3*ss), piv_x+sin(ang)*(r_arc+4.2*ss), piv_y-cos(ang)*(r_arc+4.2*ss), 1.15*ss); draw_centered_text(piv_x+sin(ang)*r_num, piv_y-cos(ang)*r_num, "3");
+
+  gfx_setfont(9, "Arial", max(8, floor(6.4 * ss)), 'b');
+  gfx_set(0.18, 0.15, 0.11, 0.88);
+  draw_centered_text(iw * 0.5, ih * 0.60, "OUTPUT LEVEL");
+  gfx_setfont(9, "Arial", max(7, floor(5.8 * ss)), 'b');
+  draw_centered_text(iw * 0.5, ih * 0.72, "BTONE");
+
+  ang = db_to_vu_angle(needle_db);
+  nx = sin(ang); ny = -cos(ang);
+  tx = cos(ang); ty = sin(ang);
+  n_len = 63.0 * ss;
+  tip_x = piv_x + nx * n_len;
+  tip_y = piv_y + ny * n_len;
+
+  gfx_set(0.14, 0.11, 0.06, 0.24);
+  gfx_triangle(piv_x + 2.0*ss - tx*1.2*ss, piv_y + 2.5*ss - ty*1.2*ss,
+               piv_x + 2.0*ss + tx*1.2*ss, piv_y + 2.5*ss + ty*1.2*ss,
+               tip_x + 2.0*ss, tip_y + 2.5*ss);
+
+  gfx_set(0.16, 0.14, 0.12, 0.96);
+  gfx_triangle(piv_x - tx*1.25*ss, piv_y - ty*1.25*ss,
+               piv_x + tx*1.25*ss, piv_y + ty*1.25*ss,
+               tip_x, tip_y);
+
+  gfx_set(0.14, 0.13, 0.11, 0.96);
+  gfx_circle(iw * 0.5, ih + 1.0 * ss, 6.5 * ss, 1, 1);
+
+  gfx_set(1.0, 0.98, 0.94, 0.08);
+  gfx_triangle(0, 0, iw * 0.68, 0, 0, ih * 0.72);
+
+  gfx_dest = -1;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+  gfx_blit(1, 0.5, 0, 0, 0, iw, ih, wx, wy, ww, wh);
+
+  gfx_set(0.05, 0.06, 0.07, 0.95);
+  gfx_rect(wx - 1.5 * s, wy - 1.5 * s, ww + 3 * s, 1.8 * s);
+  gfx_rect(wx - 1.5 * s, wy - 1.5 * s, 1.8 * s, wh + 3 * s);
+  gfx_rect(wx + ww - 0.3 * s, wy - 1.5 * s, 1.8 * s, wh + 3 * s);
+  gfx_set(0.28, 0.31, 0.34, 1.0);
+  gfx_rect(wx, wy + wh - 1.2 * s, ww, 1.8 * s);
+);
+
+
+// --- MAIN @gfx FRAME ---
+s = min(gfx_w / 960.0, gfx_h / 520.0);
+ox = (gfx_w - 960.0 * s) * 0.5;
+oy = (gfx_h - 520.0 * s) * 0.5;
+x0 = ox;
+y0 = oy + 4.0 * s;
+
+(gfx_w != cache_w || gfx_h != cache_h) ? (
+  cache_w = gfx_w;
+  cache_h = gfx_h;
+  build_static_cache(s, ox, oy);
+);
+
+gfx_dest = -1;
+gfx_mode = 0;
+gfx_a = 1.0;
+gfx_x = 0; gfx_y = 0;
+gfx_blit(0, 1, 0);
+
+gfx_setfont(9, "Arial", max(7, floor(10.0 * s)), 0);
+gfx_set(0.68, 0.72, 0.76, 0.85);
+sprintf(#ftr_txt, "BTONE Audio | EEL2 GUI Engine | %.1fkHz - 64-bit", srate / 1000.0);
+gfx_x = x0 + 18 * s;
+gfx_y = y0 + 491 * s;
+gfx_drawstr(#ftr_txt);
+
+lb_cx  = x0 + 108 * s; lb_cy  = y0 + 230 * s; eq_rad = 31 * s;
+la_cx  = x0 + 216 * s; la_cy  = y0 + 230 * s;
+cps_cx = x0 + 162 * s; cps_cy = y0 + 386 * s; sel_rad = 24 * s;
+
+hb_cx  = x0 + 332 * s; hb_cy  = y0 + 230 * s;
+bw_cx  = x0 + 440 * s; bw_cy  = y0 + 230 * s;
+kcs_cx = x0 + 386 * s; kcs_cy = y0 + 386 * s;
+
+ha_cx  = x0 + 577 * s; ha_cy  = y0 + 230 * s;
+has_cx = x0 + 577 * s; has_cy = y0 + 386 * s;
+
+byp_cx = x0 + 852 * s; byp_cy = y0 + 220 * s;
+pwr_cx = x0 + 852 * s; pwr_cy = y0 + 282 * s;
+
+ig_cx  = x0 + 704 * s; ig_cy  = y0 + 412 * s; ut_rad = 19 * s;
+og_cx  = x0 + 778 * s; og_cy  = y0 + 412 * s;
+td_cx  = x0 + 852 * s; td_cy  = y0 + 412 * s;
+
+// --- MOUSE INTERACTION ---
+m_down  = mouse_cap & 1;
+m_shift = mouse_cap & 8;
+m_ctrl  = mouse_cap & 4;
+
+(m_down && !prev_m_down) ? (
+  now_t = time_precise();
+  hit_ctrl = 0;
+
+  sqrt(sqr(mouse_x - lb_cx)  + sqr(mouse_y - lb_cy))  <= eq_rad * 1.25 ? hit_ctrl = 1;
+  sqrt(sqr(mouse_x - la_cx)  + sqr(mouse_y - la_cy))  <= eq_rad * 1.25 ? hit_ctrl = 2;
+  sqrt(sqr(mouse_x - hb_cx)  + sqr(mouse_y - hb_cy))  <= eq_rad * 1.25 ? hit_ctrl = 4;
+  sqrt(sqr(mouse_x - bw_cx)  + sqr(mouse_y - bw_cy))  <= eq_rad * 1.25 ? hit_ctrl = 5;
+  sqrt(sqr(mouse_x - ha_cx)  + sqr(mouse_y - ha_cy))  <= eq_rad * 1.25 ? hit_ctrl = 7;
+
+  sqrt(sqr(mouse_x - ig_cx)  + sqr(mouse_y - ig_cy))  <= ut_rad * 1.35 ? hit_ctrl = 9;
+  sqrt(sqr(mouse_x - og_cx)  + sqr(mouse_y - og_cy))  <= ut_rad * 1.35 ? hit_ctrl = 10;
+  sqrt(sqr(mouse_x - td_cx)  + sqr(mouse_y - td_cy))  <= ut_rad * 1.35 ? hit_ctrl = 11;
+
+  sqrt(sqr(mouse_x - cps_cx) + sqr(mouse_y - cps_cy)) <= sel_rad * 1.20 ? hit_ctrl = 3 :
+  sqrt(sqr(mouse_x - cps_cx) + sqr(mouse_y - cps_cy)) <= 52 * s ? (
+    ang_m = atan2(mouse_x - cps_cx, cps_cy - mouse_y) * (180.0 / $pi);
+    low_freq = clamp(floor((ang_m + 72.0) / 36.0), 0, 3);
+    sliderchange(4); slider_automate(slider3);
+  );
+
+  sqrt(sqr(mouse_x - kcs_cx) + sqr(mouse_y - kcs_cy)) <= sel_rad * 1.20 ? hit_ctrl = 6 :
+  sqrt(sqr(mouse_x - kcs_cx) + sqr(mouse_y - kcs_cy)) <= 54 * s ? (
+    ang_m = atan2(mouse_x - kcs_cx, kcs_cy - mouse_y) * (180.0 / $pi);
+    high_freq = clamp(floor((ang_m + 126.0) / 36.0), 0, 6);
+    sliderchange(32); slider_automate(slider6);
+  );
+
+  sqrt(sqr(mouse_x - has_cx) + sqr(mouse_y - has_cy)) <= sel_rad * 1.20 ? hit_ctrl = 8 :
+  sqrt(sqr(mouse_x - has_cx) + sqr(mouse_y - has_cy)) <= 52 * s ? (
+    ang_m = atan2(mouse_x - has_cx, has_cy - mouse_y) * (180.0 / $pi);
+    high_atten_freq = clamp(floor((ang_m + 67.5) / 45.0), 0, 2);
+    sliderchange(128); slider_automate(slider8);
+  );
+
+  ((abs(mouse_x - byp_cx) <= 24 * s && abs(mouse_y - byp_cy) <= 34 * s) ||
+   sqrt(sqr(mouse_x - pwr_cx) + sqr(mouse_y - pwr_cy)) <= 18 * s) ? (
+    eq_in = 1 - eq_in;
+    sliderchange(2048); slider_automate(slider12);
+  );
+
+  is_dbl = (hit_ctrl > 0 && hit_ctrl == last_click_ctrl && (now_t - last_click_time) < 0.32);
+  (is_dbl || (m_ctrl && hit_ctrl > 0)) ? (
+    hit_ctrl == 1  ? (low_boost  = 0;  sliderchange(1);    slider_automate(slider1););
+    hit_ctrl == 2  ? (low_atten  = 0;  sliderchange(2);    slider_automate(slider2););
+    hit_ctrl == 3  ? (low_freq   = 2;  sliderchange(4);    slider_automate(slider3););
+    hit_ctrl == 4  ? (high_boost = 0;  sliderchange(8);    slider_automate(slider4););
+    hit_ctrl == 5  ? (high_bw    = 0;  sliderchange(16);   slider_automate(slider5););
+    hit_ctrl == 6  ? (high_freq  = 3;  sliderchange(32);   slider_automate(slider6););
+    hit_ctrl == 7  ? (high_atten = 0;  sliderchange(64);   slider_automate(slider7););
+    hit_ctrl == 8  ? (high_atten_freq = 1; sliderchange(128); slider_automate(slider8););
+    hit_ctrl == 9  ? (in_gain    = 0;  sliderchange(256);  slider_automate(slider9););
+    hit_ctrl == 10 ? (out_gain   = 0;  sliderchange(512);  slider_automate(slider10););
+    hit_ctrl == 11 ? (tube_drive = 25; sliderchange(1024); slider_automate(slider11););
+    drag_ctrl = 0;
+  ) : (
+    drag_ctrl = hit_ctrl;
+    drag_start_y = mouse_y;
+    drag_start_x = mouse_x;
+    drag_ctrl == 1  ? drag_start_val = low_boost;
+    drag_ctrl == 2  ? drag_start_val = low_atten;
+    drag_ctrl == 3  ? drag_start_val = low_freq;
+    drag_ctrl == 4  ? drag_start_val = high_boost;
+    drag_ctrl == 5  ? drag_start_val = high_bw;
+    drag_ctrl == 6  ? drag_start_val = high_freq;
+    drag_ctrl == 7  ? drag_start_val = high_atten;
+    drag_ctrl == 8  ? drag_start_val = high_atten_freq;
+    drag_ctrl == 9  ? drag_start_val = in_gain;
+    drag_ctrl == 10 ? drag_start_val = out_gain;
+    drag_ctrl == 11 ? drag_start_val = tube_drive;
+  );
+
+  last_click_time = now_t;
+  last_click_ctrl = hit_ctrl;
+);
+
+(m_down && drag_ctrl > 0) ? (
+  dy = drag_start_y - mouse_y;
+  dx = mouse_x - drag_start_x;
+  raw_d = dy + dx * 0.35;
+
+  drag_ctrl == 1 ? (
+    sens = m_shift ? 0.015 : 0.055;
+    low_boost = clamp(drag_start_val + raw_d * sens, 0.0, 10.0);
+    sliderchange(1); slider_automate(slider1);
+  ) : drag_ctrl == 2 ? (
+    sens = m_shift ? 0.015 : 0.055;
+    low_atten = clamp(drag_start_val + raw_d * sens, 0.0, 10.0);
+    sliderchange(2); slider_automate(slider2);
+  ) : drag_ctrl == 3 ? (
+    new_v = clamp(floor(drag_start_val + raw_d * 0.045 + 0.5), 0, 3);
+    new_v != low_freq ? (low_freq = new_v; sliderchange(4); slider_automate(slider3););
+  ) : drag_ctrl == 4 ? (
+    sens = m_shift ? 0.015 : 0.055;
+    high_boost = clamp(drag_start_val + raw_d * sens, 0.0, 10.0);
+    sliderchange(8); slider_automate(slider4);
+  ) : drag_ctrl == 5 ? (
+    sens = m_shift ? 0.015 : 0.055;
+    high_bw = clamp(drag_start_val + raw_d * sens, 0.0, 10.0);
+    sliderchange(16); slider_automate(slider5);
+  ) : drag_ctrl == 6 ? (
+    new_v = clamp(floor(drag_start_val + raw_d * 0.045 + 0.5), 0, 6);
+    new_v != high_freq ? (high_freq = new_v; sliderchange(32); slider_automate(slider6););
+  ) : drag_ctrl == 7 ? (
+    sens = m_shift ? 0.015 : 0.055;
+    high_atten = clamp(drag_start_val + raw_d * sens, 0.0, 10.0);
+    sliderchange(64); slider_automate(slider7);
+  ) : drag_ctrl == 8 ? (
+    new_v = clamp(floor(drag_start_val + raw_d * 0.045 + 0.5), 0, 2);
+    new_v != high_atten_freq ? (high_atten_freq = new_v; sliderchange(128); slider_automate(slider8););
+  ) : drag_ctrl == 9 ? (
+    sens = m_shift ? 0.03 : 0.12;
+    in_gain = clamp(drag_start_val + raw_d * sens, -12.0, 12.0);
+    sliderchange(256); slider_automate(slider9);
+  ) : drag_ctrl == 10 ? (
+    sens = m_shift ? 0.03 : 0.12;
+    out_gain = clamp(drag_start_val + raw_d * sens, -12.0, 12.0);
+    sliderchange(512); slider_automate(slider10);
+  ) : drag_ctrl == 11 ? (
+    sens = m_shift ? 0.12 : 0.45;
+    tube_drive = clamp(drag_start_val + raw_d * sens, 0.0, 100.0);
+    sliderchange(1024); slider_automate(slider11);
+  );
+);
+
+(!m_down && prev_m_down && (drag_ctrl == 3 || drag_ctrl == 6 || drag_ctrl == 8)) ? (
+  (abs(mouse_x - drag_start_x) < 3 && abs(mouse_y - drag_start_y) < 3) ? (
+    drag_ctrl == 3 ? (low_freq = (low_freq + 1) % 4; sliderchange(4); slider_automate(slider3););
+    drag_ctrl == 6 ? (high_freq = (high_freq + 1) % 7; sliderchange(32); slider_automate(slider6););
+    drag_ctrl == 8 ? (high_atten_freq = (high_atten_freq + 1) % 3; sliderchange(128); slider_automate(slider8););
+  );
+);
+
+!m_down ? drag_ctrl = 0;
+prev_m_down = m_down;
+
+mouse_wheel != 0 ? (
+  eq_step  = (mouse_wheel / 120.0) * (m_shift ? 0.05 : 0.35);
+  db_step  = (mouse_wheel / 120.0) * (m_shift ? 0.1  : 0.6);
+  pct_step = (mouse_wheel / 120.0) * (m_shift ? 0.5  : 3.0);
+  det_step = mouse_wheel > 0 ? 1 : -1;
+
+  sqrt(sqr(mouse_x - lb_cx)  + sqr(mouse_y - lb_cy))  <= eq_rad * 1.25 ? (
+    low_boost = clamp(low_boost + eq_step, 0.0, 10.0); sliderchange(1); slider_automate(slider1);
+  ) : sqrt(sqr(mouse_x - la_cx)  + sqr(mouse_y - la_cy))  <= eq_rad * 1.25 ? (
+    low_atten = clamp(low_atten + eq_step, 0.0, 10.0); sliderchange(2); slider_automate(slider2);
+  ) : sqrt(sqr(mouse_x - cps_cx) + sqr(mouse_y - cps_cy)) <= 50 * s ? (
+    low_freq = clamp(low_freq + det_step, 0, 3); sliderchange(4); slider_automate(slider3);
+  ) : sqrt(sqr(mouse_x - hb_cx)  + sqr(mouse_y - hb_cy))  <= eq_rad * 1.25 ? (
+    high_boost = clamp(high_boost + eq_step, 0.0, 10.0); sliderchange(8); slider_automate(slider4);
+  ) : sqrt(sqr(mouse_x - bw_cx)  + sqr(mouse_y - bw_cy))  <= eq_rad * 1.25 ? (
+    high_bw = clamp(high_bw + eq_step, 0.0, 10.0); sliderchange(16); slider_automate(slider5);
+  ) : sqrt(sqr(mouse_x - kcs_cx) + sqr(mouse_y - kcs_cy)) <= 52 * s ? (
+    high_freq = clamp(high_freq + det_step, 0, 6); sliderchange(32); slider_automate(slider6);
+  ) : sqrt(sqr(mouse_x - ha_cx)  + sqr(mouse_y - ha_cy))  <= eq_rad * 1.25 ? (
+    high_atten = clamp(high_atten + eq_step, 0.0, 10.0); sliderchange(64); slider_automate(slider7);
+  ) : sqrt(sqr(mouse_x - has_cx) + sqr(mouse_y - has_cy)) <= 50 * s ? (
+    high_atten_freq = clamp(high_atten_freq + det_step, 0, 2); sliderchange(128); slider_automate(slider8);
+  ) : sqrt(sqr(mouse_x - ig_cx)  + sqr(mouse_y - ig_cy))  <= ut_rad * 1.35 ? (
+    in_gain = clamp(in_gain + db_step, -12.0, 12.0); sliderchange(256); slider_automate(slider9);
+  ) : sqrt(sqr(mouse_x - og_cx)  + sqr(mouse_y - og_cy))  <= ut_rad * 1.35 ? (
+    out_gain = clamp(out_gain + db_step, -12.0, 12.0); sliderchange(512); slider_automate(slider10);
+  ) : sqrt(sqr(mouse_x - td_cx)  + sqr(mouse_y - td_cy))  <= ut_rad * 1.35 ? (
+    tube_drive = clamp(tube_drive + pct_step, 0.0, 100.0); sliderchange(1024); slider_automate(slider11);
+  );
+  mouse_wheel = 0;
+);
+
+// --- VU BALLISTIC NEEDLE PHYSICS (60 Hz damped spring, 0 VU = -14 dBFS) ---
+out_rms_db = 10.0 * log10(max(out_vu_sq, 0.00000001));
+target_vu_db = clamp(out_rms_db + 14.0, -22.0, 3.2);
+vu_needle_vel += (target_vu_db - vu_needle_db) * 0.28 - vu_needle_vel * 0.54;
+vu_needle_db = clamp(vu_needle_db + vu_needle_vel, -22.0, 3.2);
+
+// --- DRAW DYNAMIC CONTROLS ---
+draw_vu_meter(x0, y0, s, vu_needle_db, eq_in);
+draw_toggle_switch(byp_cx, byp_cy, eq_in, s);
+draw_pilot_lamp(pwr_cx, pwr_cy, eq_in, s);
+
+warmth_amt = eq_in > 0.5 ? clamp(0.15 * (tube_drive / 100.0) + warmth_env * 0.85, 0.0, 1.0) : 0.0;
+draw_warmth_led(x0 + 830 * s, y0 + 448 * s, warmth_amt, s);
+
+lb_ang = -2.3561945 + (low_boost  / 10.0) * 4.712389;
+la_ang = -2.3561945 + (low_atten  / 10.0) * 4.712389;
+hb_ang = -2.3561945 + (high_boost / 10.0) * 4.712389;
+bw_ang = -2.3561945 + (high_bw    / 10.0) * 4.712389;
+ha_ang = -2.3561945 + (high_atten / 10.0) * 4.712389;
+
+draw_pultec_knob(lb_cx, lb_cy, eq_rad, lb_ang, s);
+draw_pultec_knob(la_cx, la_cy, eq_rad, la_ang, s);
+draw_pultec_knob(hb_cx, hb_cy, eq_rad, hb_ang, s);
+draw_pultec_knob(bw_cx, bw_cy, eq_rad, bw_ang, s);
+draw_pultec_knob(ha_cx, ha_cy, eq_rad, ha_ang, s);
+
+cps_ang = (-54.0 + floor(low_freq + 0.5) * 36.0) * ($pi / 180.0);
+kcs_ang = (-108.0 + floor(high_freq + 0.5) * 36.0) * ($pi / 180.0);
+has_ang = (-45.0 + floor(high_atten_freq + 0.5) * 45.0) * ($pi / 180.0);
+
+draw_selector_knob(cps_cx, cps_cy, sel_rad, cps_ang, s);
+draw_selector_knob(kcs_cx, kcs_cy, sel_rad, kcs_ang, s);
+draw_selector_knob(has_cx, has_cy, sel_rad, has_ang, s);
+
+ig_ang = -2.3561945 + ((in_gain  + 12.0) / 24.0) * 4.712389;
+og_ang = -2.3561945 + ((out_gain + 12.0) / 24.0) * 4.712389;
+td_ang = -2.3561945 + (tube_drive / 100.0) * 4.712389;
+
+draw_pultec_knob(ig_cx, ig_cy, ut_rad, ig_ang, s);
+draw_pultec_knob(og_cx, og_cy, ut_rad, og_ang, s);
+draw_pultec_knob(td_cx, td_cy, ut_rad, td_ang, s);
+
+drag_ctrl >= 1 && drag_ctrl <= 11 ? (
+  drag_ctrl == 1  ? (tx = lb_cx;  ty = lb_cy  - eq_rad - 20 * s; sprintf(#tip_txt, "LOW BOOST: %.2f", low_boost);) :
+  drag_ctrl == 2  ? (tx = la_cx;  ty = la_cy  - eq_rad - 20 * s; sprintf(#tip_txt, "LOW ATTEN: %.2f", low_atten);) :
+  drag_ctrl == 3  ? (tx = cps_cx; ty = cps_cy - sel_rad - 24 * s; sprintf(#tip_txt, "CPS: %.0f Hz", get_cps_hz(low_freq));) :
+  drag_ctrl == 4  ? (tx = hb_cx;  ty = hb_cy  - eq_rad - 20 * s; sprintf(#tip_txt, "HIGH BOOST: %.2f", high_boost);) :
+  drag_ctrl == 5  ? (tx = bw_cx;  ty = bw_cy  - eq_rad - 20 * s; sprintf(#tip_txt, "BANDWIDTH: %.2f", high_bw);) :
+  drag_ctrl == 6  ? (tx = kcs_cx; ty = kcs_cy - sel_rad - 24 * s; sprintf(#tip_txt, "KCS: %.0f kHz", get_kcs_hz(high_freq) / 1000.0);) :
+  drag_ctrl == 7  ? (tx = ha_cx;  ty = ha_cy  - eq_rad - 20 * s; sprintf(#tip_txt, "HIGH ATTEN: %.2f", high_atten);) :
+  drag_ctrl == 8  ? (tx = has_cx; ty = has_cy - sel_rad - 24 * s; sprintf(#tip_txt, "ATTEN SEL: %.0f kHz", get_ha_hz(high_atten_freq) / 1000.0);) :
+  drag_ctrl == 9  ? (tx = ig_cx;  ty = ig_cy  - ut_rad - 20 * s; sprintf(#tip_txt, "INPUT: %+.1f dB", in_gain);) :
+  drag_ctrl == 10 ? (tx = og_cx;  ty = og_cy  - ut_rad - 20 * s; sprintf(#tip_txt, "OUTPUT: %+.1f dB", out_gain);) :
+                    (tx = td_cx;  ty = td_cy  - ut_rad - 20 * s; sprintf(#tip_txt, "DRIVE: %.0f%%", tube_drive););
+
+  gfx_setfont(10, "Arial", max(9, floor(10.5 * s)), 'b');
+  gfx_measurestr(#tip_txt, tw, th);
+  gfx_set(0.08, 0.10, 0.13, 0.94);
+  gfx_rect(tx - tw * 0.5 - 6 * s, ty - th * 0.5 - 3 * s, tw + 12 * s, th + 6 * s);
+  gfx_set(0.92, 0.92, 0.88, 1.0);
+  draw_centered_text(tx, ty, #tip_txt);
+);
