@@ -1,5 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="BTONE" commit="dfea81cf9d87913ed33334f334644aee97483917">
+<index version="1" name="BTONE" commit="fa2a83e0297ad066d550438b1302810fb9fab3f9">
+  <category name="80SERIES">
+    <reapack name="BTONE_80_Series11.jsfx" type="effect" desc="BTONE - 80 Series (British Console Channel Strip)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 British console channel strip: preamp with THD trim and 20 dB pad, 84-style EQ, diode-bridge compressor/limiter, gate/expander and TMT channel variance.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/80SERIES/BTONE_80_Series11.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="API2500">
+    <reapack name="API2500.jsfx" type="effect" desc="BTONE - API 2500 Bus Compressor">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 API 2500-style stereo VCA bus compressor with feedback and feedforward topologies, Thrust sidechain shaping, variable release and L/R link.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/API2500/API2500.jsfx</source>
+      </version>
+    </reapack>
+  </category>
   <category name="BTONE - Tronboard">
     <reapack name="tronboard.jsfx" type="effect" desc="BTONE - Tronboard (Multi-FX &amp; Amp Modeler)">
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
@@ -37,6 +71,40 @@
       </version>
     </reapack>
   </category>
+  <category name="BUS4000">
+    <reapack name="BUS4000.jsfx" type="effect" desc="BTONE - BUS-4000 (SSL Bus Compressor)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 SSL-style VCA bus compressor for mix glue with fixed attack/release curves, sidechain high-pass filter and parallel mix.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/BUS4000/BUS4000.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="BUS4000-DUAL">
+    <reapack name="BUS4000-DUAL.jsfx" type="effect" desc="BTONE - BUS-4000 Dual">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Dual-mono version of the BUS-4000 VCA bus compressor with independent left/right settings and optional stereo link.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/BUS4000-DUAL/BUS4000-DUAL.jsfx</source>
+      </version>
+    </reapack>
+  </category>
   <category name="CLASSICCONSOLE">
     <reapack name="CLASSICCONSOLE.jsfx" type="effect" desc="BTONE - Classic Console">
       <metadata>
@@ -60,6 +128,125 @@
       </version>
     </reapack>
   </category>
+  <category name="DBX160">
+    <reapack name="DBX160-2.jsfx" type="effect" desc="BTONE - dbx 160 Compressor / Limiter">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 dbx 160-style VCA compressor/limiter with RMS detection, over-easy compression curve and stereo, dual-mono and mid/side modes.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/DBX160/DBX160-2.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="DBX902">
+    <reapack name="DBX902.jsfx" type="effect" desc="BTONE - dbx 902 De-Esser">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 dbx 902-style de-esser with frequency and range controls plus broadband or HF-only detection.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/DBX902/DBX902.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="DISTRESSOR 1">
+    <reapack name="DESTRESSOR.jsfx" type="effect" desc="BTONE - Distressor (EL8 Emulation)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Empirical Labs EL8 Distressor-style VCA compressor with opto/nuke ratios, detector and audio modes, Dist 2/Dist 3 saturation and parallel mix.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/DISTRESSOR%201/DESTRESSOR.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="FAIRCHILD670">
+    <reapack name="FAIRCHILD670.jsfx" type="effect" desc="BTONE - Fairchild 670">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Fairchild 670-style vari-mu stereo compressor/limiter with six time constants, lat/vert operation and tube coloration.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/FAIRCHILD670/FAIRCHILD670.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="FET-76">
+    <reapack name="FER-76.jsfx" type="effect" desc="BTONE - FET-76 (1176 Emulation)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 1176-style FET compressor with four ratios plus all-buttons mode, fast attack/release and 2x oversampling.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/FET-76/FER-76.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="NEVE33609">
+    <reapack name="NEVE33609.jsfx" type="effect" desc="BTONE - Neve 33609">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Neve 33609-style diode-bridge stereo compressor/limiter with separate compressor and limiter sections, dual mono or stereo link.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/NEVE33609/NEVE33609.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="PULTEQ">
+    <reapack name="PULTEQ-2.jsfx" type="effect" desc="BTONE - Pultec EQP-1B">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Pultec EQP-1B-style passive tube EQ with low boost/attenuation, high boost with bandwidth control and high attenuation.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/PULTEQ/PULTEQ-2.jsfx</source>
+      </version>
+    </reapack>
+  </category>
   <category name="SPLITBOARD">
     <reapack name="SplitBoard_MultiFX.jsfx" type="effect" desc="BTONE - SplitBoard MultiFX (10-Stage Serial + Parallel Guitar Multi-FX &amp; Amp Modeler)">
       <metadata>
@@ -74,6 +261,23 @@
       <version name="2.1.0" author="BTONE" time="2026-12-11T04:29:38Z">
         <changelog><![CDATA[Initial ReaPack release. 18 slots (10 serial + 2 parallel paths of 4), 46 effects and 10 factory preset banks.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/dfea81cf9d87913ed33334f334644aee97483917/SPLITBOARD/SplitBoard_MultiFX.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="TELETONEX">
+    <reapack name="TELETONEX.jsfx" type="effect" desc="BTONE - Teletonex B-2A (LA-2A Emulation)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Teletonex B-2A-style optical tube compressor/limiter with compress/limit modes and program-dependent release.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
+        <changelog><![CDATA[Initial ReaPack release.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/TELETONEX/TELETONEX.jsfx</source>
       </version>
     </reapack>
   </category>
