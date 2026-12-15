@@ -1,7 +1,7 @@
 desc:BTONE - API 2500 Bus Compressor
 author:BTONE
-version:1.0.0
-changelog:Initial ReaPack release.
+version:1.0.1
+changelog:Redesigned GUI with photorealistic 3D API-style pointer knobs, cached knob rendering and improved faceplate graphics.
 about:API 2500-style stereo VCA bus compressor with feedback and feedforward topologies, Thrust sidechain shaping, variable release and L/R link.
 tags:dynamics compressor bus stereo vca thrust api 2500 feedback feedforward btone
 
@@ -39,9 +39,21 @@ options:gfx_hz=60
 
 @init
 ext_noinit = 1;
+kpal = 800;
+kcache = 1000;
 
 function clamp(x, lo, hi) (
   x < lo ? lo : (x > hi ? hi : x);
+);
+
+function sstep(e0, e1, x) local(t) (
+  t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  t * t * (3.0 - 2.0 * t);
+);
+
+function smin(a, b, k) local(h) (
+  h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  b * (1.0 - h) + a * h - k * h * (1.0 - h);
 );
 
 function tanh_approx(x) local(xc, e2x) (
@@ -127,6 +139,8 @@ function init_dsp() local(K, norm, sqrt2, fc_dc, fs2) (
 
 initialized != 1 ? (
   initialized = 1;
+  _ki = 0;
+  loop(32, kcache[_ki] = -9999; _ki += 1;);
 
   thr_sm = thresh_db;
   var_rel_sm = var_rel_s;
@@ -735,112 +749,198 @@ function draw_section_box(bx, by, bw, bh, title_str, tr, tg, tb, s) local(
   draw_centered_text(cx, by + 0.5 * s, title_str);
 );
 
-// Draw API-style fluted skirted knob with brushed aluminum / API red / dark mix cap
-// cap_style: 0 = Brushed Silver Aluminum, 1 = API Anodized Red, 2 = Dark Gunmetal/Silver Mix
-function draw_api_knob(cx, cy, rad, ang, cap_style, s) local(
-  segs, i, phi0, phi1, dphi, r0, r1, x0, y0, x1, y1,
-  rel0, lobe0, lobe1, slope, norm_ang, light_dot, shade, spec,
-  r_skirt, r_neck, r_cap, nx, ny, k, t, r_dome, cr_base, cg_base, cb_base
-) (
-  // Cast drop shadow
-  gfx_set(0.01, 0.01, 0.014, 0.58);
-  gfx_circle(cx + 4.0 * s, cy + 5.5 * s, rad * 1.04, 1, 1);
-  gfx_set(0.01, 0.01, 0.014, 0.68);
-  gfx_circle(cx + 1.8 * s, cy + 2.6 * s, rad * 0.99, 1, 1);
+// Exact 2D SDF for the API 4-Wing Pointer Knob (1 elongated tapered pointer nose + 3 rounded ears)
+function api_tapered_seg(px, py, ay, by, ra, rb) local(t, cy, rr) (
+  t = clamp((py - ay) / (by - ay), 0.0, 1.0);
+  cy = ay + t * (by - ay);
+  rr = ra + t * (rb - ra);
+  sqrt(px * px + (py - cy) * (py - cy)) - rr;
+);
 
-  // Outer stepped circular skirt
-  r_skirt = rad * 1.0;
-  gfx_set(0.045, 0.048, 0.052, 1.0);
-  gfx_circle(cx, cy, r_skirt, 1, 1);
-  gfx_set(0.24, 0.25, 0.27, 0.58);
-  draw_arc_seg(cx, cy, r_skirt - 0.6 * s, -2.35, 0.78, 1.0 * s, 44);
+function api_round_box(px, py, bx, by, rad) local(qx, qy) (
+  qx = abs(px) - bx;
+  qy = abs(py) - by;
+  sqrt(max(qx, 0.0) * max(qx, 0.0) + max(qy, 0.0) * max(qy, 0.0)) + min(max(qx, qy), 0.0) - rad;
+);
 
-  // Scalloped Bakelite grip ring
-  r_neck = rad * 0.87;
-  segs = 128;
-  dphi = (2.0 * $pi) / segs;
-  i = 0;
-  loop(segs,
-    phi0 = i * dphi;
-    phi1 = phi0 + dphi;
-    rel0 = phi0 - ang;
+function api_knob_sdf(lx, ly, r_px) local(x, y, d_core, d_nose, d_side, d_bot, d) (
+  x = lx / r_px;
+  y = ly / r_px;
+  d_core = sqrt(x * x + y * y) - 0.660;
+  d_nose = api_tapered_seg(x, y, 0.42, 0.885, 0.245, 0.115);
+  d_side = api_round_box(abs(x) - 0.562, y, 0.120, 0.132, 0.085);
+  d_bot  = api_round_box(x, y + 0.562, 0.132, 0.120, 0.085);
+  d = smin(d_core, d_nose, 0.105);
+  d = smin(d, d_side, 0.068);
+  d = smin(d, d_bot,  0.068);
+  d * r_px;
+);
 
-    lobe0 = cos(6.0 * rel0);
-    lobe1 = cos(6.0 * (phi1 - ang));
-    r0 = r_neck * (0.91 + 0.09 * lobe0);
-    r1 = r_neck * (0.91 + 0.09 * lobe1);
-
-    x0 = cx + sin(phi0) * (r0 - 0.2 * s);
-    y0 = cy - cos(phi0) * (r0 - 0.2 * s);
-    x1 = cx + sin(phi1) * (r1 - 0.2 * s);
-    y1 = cy - cos(phi1) * (r1 - 0.2 * s);
-
-    slope = (r1 - r0) / (r_neck * dphi);
-    norm_ang = (phi0 + phi1) * 0.5 - atan2(slope, 1.0);
-    light_dot = cos(norm_ang + 0.72);
-
-    shade = 0.065 + 0.11 * max(0.0, light_dot) + 0.035 * (0.5 + 0.5 * lobe0);
-    spec = pow(max(0.0, light_dot), 5.0) * 0.22;
-    gfx_set(shade + spec, shade + spec, shade + spec * 0.96, 1.0);
-    gfx_triangle(cx, cy, x0, y0, x1, y1);
-    i += 1;
-  );
-
-  // Scallop rim outline
-  i = 0;
-  loop(segs,
-    phi0 = i * dphi;
-    phi1 = phi0 + dphi;
-    lobe0 = cos(6.0 * (phi0 - ang));
-    lobe1 = cos(6.0 * (phi1 - ang));
-    r0 = r_neck * (0.91 + 0.09 * lobe0);
-    r1 = r_neck * (0.91 + 0.09 * lobe1);
-    gfx_set(0.02, 0.02, 0.025, 0.95);
-    draw_thick_line(cx + sin(phi0) * r0, cy - cos(phi0) * r0,
-                    cx + sin(phi1) * r1, cy - cos(phi1) * r1, 1.0 * s);
-    i += 1;
-  );
-
-  // Inner metallic or colored API center cap
-  r_cap = rad * 0.56;
-  gfx_set(0.02, 0.022, 0.026, 1.0);
-  gfx_circle(cx, cy, r_cap + 1.4 * s, 1, 1);
-
-  cap_style == 0 ? (
-    cr_base = 0.64; cg_base = 0.66; cb_base = 0.68;
-  ) : cap_style == 1 ? (
-    cr_base = 0.72; cg_base = 0.13; cb_base = 0.13;
+// Cap insert palettes: 0=Cobalt Blue, 1=Satin Silver, 2=Charcoal Black, 3=API Crimson Red
+function setup_api_cap_pal(cap_type) (
+  cap_type == 0 ? (
+    kpal[0] = 0.175; kpal[1] = 0.485; kpal[2] = 0.745;
+    kpal[3] = 0.310; kpal[4] = 0.655; kpal[5] = 0.905;
+  ) : cap_type == 1 ? (
+    kpal[0] = 0.565; kpal[1] = 0.578; kpal[2] = 0.592;
+    kpal[3] = 0.720; kpal[4] = 0.735; kpal[5] = 0.750;
+  ) : cap_type == 2 ? (
+    kpal[0] = 0.125; kpal[1] = 0.128; kpal[2] = 0.135;
+    kpal[3] = 0.235; kpal[4] = 0.238; kpal[5] = 0.248;
   ) : (
-    cr_base = 0.20; cg_base = 0.21; cb_base = 0.23;
+    kpal[0] = 0.580; kpal[1] = 0.085; kpal[2] = 0.085;
+    kpal[3] = 0.840; kpal[4] = 0.165; kpal[5] = 0.155;
   );
+);
 
-  gfx_set(cr_base, cg_base, cb_base, 1.0);
-  gfx_circle(cx, cy, r_cap, 1, 1);
+// High-precision per-pixel 3D shader for the 4-Wing API Aluminum Pointer Knob
+function shade_api_knob(ocx, ocy, r_px, ang, cap_type, bw)
+  local(ix, iy, dx, dy, r, u, ca, sa, lx, ly, ux, uy, ldot, t,
+        d, dx_s, dy_s, d_sh, eps, dpx, dpy, gnx, gny, snx, sny, glen,
+        bev_w, bev_t, n3x, n3y, n3z, n3l, dif, spec, v, cov, aa,
+        sh_a, grain, h_hash, ring_a, trench_a, cap_a, rec_sh, rim_catch, mr, mg, mb) (
+  setup_api_cap_pal(cap_type);
+  ca = cos(ang);
+  sa = sin(ang);
+  eps = 0.65;
+  bev_w = max(2.0, 0.068 * r_px);
 
-  k = 0;
-  loop(6,
-    t = k / 5.0;
-    r_dome = r_cap * (0.86 - t * 0.62);
-    gfx_set(min(1.0, cr_base + t * 0.16), min(1.0, cg_base + t * 0.16), min(1.0, cb_base + t * 0.16), 0.22);
-    gfx_circle(cx - (0.4 + t * 1.1) * s, cy - (0.4 + t * 1.1) * s, r_dome, 1, 1);
-    k += 1;
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx * dx + dy * dy);
+      u = r / r_px;
+
+      u <= 1.24 ? (
+        lx = dx * ca + dy * sa;
+        ly = dx * sa - dy * ca;
+
+        // 1. Directional 4-wing cast shadow shifted down-right
+        dx_s = dx - 0.060 * r_px;
+        dy_s = dy - 0.095 * r_px;
+        d_sh = api_knob_sdf(dx_s * ca + dy_s * sa, dx_s * sa - dy_s * ca, r_px);
+        sh_a = 1.0 - sstep(-1.0, 4.5 + 0.06 * r_px, d_sh);
+        sh_a = clamp(sh_a * 0.58, 0.0, 0.62);
+
+        d = api_knob_sdf(lx, ly, r_px);
+
+        d > -0.4 && d < 2.2 ? (
+          aa = 1.0 - sstep(-0.2, 2.2, d);
+          sh_a = max(sh_a, aa * 0.48);
+        );
+
+        sh_a > 0.005 && d > -0.6 ? (
+          gfx_set(0.012, 0.014, 0.020, sh_a);
+          gfx_rect(ix, iy, 1, 1);
+        );
+
+        // 2. Knob metal + recessed circular cap inside SDF silhouette
+        d <= 0.75 ? (
+          cov = clamp(0.55 - d, 0.0, 1.0);
+          cov > 0.004 ? (
+            ux = r > 0.001 ? dx / r : 0.0;
+            uy = r > 0.001 ? dy / r : -1.0;
+            ldot = ux * (-0.55) + uy * (-0.835);
+            t = 0.5 + 0.5 * (clamp(dx / r_px, -1.0, 1.0) * (-0.55) + clamp(dy / r_px, -1.0, 1.0) * (-0.835));
+
+            dpx = api_knob_sdf(lx + eps, ly, r_px) - api_knob_sdf(lx - eps, ly, r_px);
+            dpy = api_knob_sdf(lx, ly + eps, r_px) - api_knob_sdf(lx, ly - eps, r_px);
+            gnx = dpx * ca + dpy * sa;
+            gny = dpx * sa - dpy * ca;
+            glen = max(0.0001, sqrt(gnx * gnx + gny * gny));
+            snx = gnx / glen;
+            sny = gny / glen;
+
+            bev_t = 1.0 - sstep(-bev_w, 0.0, d);
+            n3x = snx * (0.28 + 0.68 * (1.0 - bev_t));
+            n3y = sny * (0.28 + 0.68 * (1.0 - bev_t));
+            n3z = 0.85 - 0.50 * (1.0 - bev_t);
+            n3l = sqrt(n3x * n3x + n3y * n3y + n3z * n3z);
+            n3x /= n3l; n3y /= n3l; n3z /= n3l;
+
+            dif = clamp(n3x * (-0.58) + n3y * (-0.76) + n3z * 0.29, -0.35, 1.0);
+            spec = pow(clamp(n3x * (-0.42) + n3y * (-0.58) + n3z * 0.69, 0.0, 1.0), 8.0);
+
+            h_hash = ((ix * 73856093) ~ (iy * 19349663)) & 255;
+            grain = (h_hash / 255.0 - 0.5) * 0.032;
+
+            // Layer A: Outer Cast/Machined Silver-Aluminum Skirt
+            v = 0.50 + 0.24 * dif + 0.14 * spec + 0.08 * t + grain;
+            aa = sstep(-1.3, 0.2, d);
+            v = v * (0.86 + 0.14 * bev_t) * (1.0 - 0.42 * aa);
+            mr = clamp(v * 0.985, 0.0, 1.0);
+            mg = clamp(v * 1.000, 0.0, 1.0);
+            mb = clamp(v * 1.022, 0.0, 1.0);
+
+            // Layer B: Raised Circular Machined Collar Lip framing the insert (u = 0.562 .. 0.625)
+            u <= 0.632 ? (
+              ring_a = clamp((0.625 - u) * r_px + 0.55, 0.0, 1.0);
+              aa = sstep(0.568, 0.596, u) * (1.0 - sstep(0.600, 0.625, u));
+              v = 0.54 + 0.16 * ldot + 0.18 * aa * clamp(0.45 + 0.65 * ldot, 0.05, 1.0) + grain * 0.7;
+              mr = mr * (1.0 - ring_a) + clamp(v * 0.985, 0.0, 1.0) * ring_a;
+              mg = mg * (1.0 - ring_a) + clamp(v * 1.000, 0.0, 1.0) * ring_a;
+              mb = mb * (1.0 - ring_a) + clamp(v * 1.022, 0.0, 1.0) * ring_a;
+            );
+
+            // Layer C: Dark Recessed Groove between silver collar and center cap (u = 0.538 .. 0.566)
+            u <= 0.570 ? (
+              trench_a = clamp((0.566 - u) * r_px + 0.55, 0.0, 1.0);
+              mr = mr * (1.0 - trench_a) + 0.075 * trench_a;
+              mg = mg * (1.0 - trench_a) + 0.080 * trench_a;
+              mb = mb * (1.0 - trench_a) + 0.090 * trench_a;
+            );
+
+            // Layer D: Recessed Textured Center Cap Insert (u <= 0.542)
+            u <= 0.548 ? (
+              cap_a = clamp((0.542 - u) * r_px + 0.55, 0.0, 1.0);
+              rec_sh = sstep(0.42, 0.542, u) * clamp(ldot, 0.0, 1.0);
+              rim_catch = sstep(0.48, 0.542, u) * clamp(-ldot, 0.0, 1.0);
+
+              v = 0.42 + 0.24 * (1.0 - t) + 0.18 * (1.0 - u / 0.542) + rim_catch * 0.16 - rec_sh * 0.30;
+              v = clamp(v, 0.04, 1.0);
+
+              mr = mr * (1.0 - cap_a) + clamp(kpal[0] + (kpal[3] - kpal[0]) * v + grain * 1.15, 0.0, 1.0) * cap_a;
+              mg = mg * (1.0 - cap_a) + clamp(kpal[1] + (kpal[4] - kpal[1]) * v + grain * 1.15, 0.0, 1.0) * cap_a;
+              mb = mb * (1.0 - cap_a) + clamp(kpal[2] + (kpal[5] - kpal[2]) * v + grain * 1.15, 0.0, 1.0) * cap_a;
+            );
+
+            gfx_r = mr;
+            gfx_g = mg;
+            gfx_b = mb;
+            gfx_a = cov;
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
   );
+);
 
-  // Cap top bevel highlight
-  gfx_set(0.92, 0.93, 0.94, cap_style == 2 ? 0.35 : 0.62);
-  draw_arc_seg(cx, cy, r_cap - 0.5 * s, -2.35, 0.78, 1.0 * s, 36);
-  gfx_set(0.04, 0.04, 0.05, 0.85);
-  draw_arc_seg(cx, cy, r_cap - 0.5 * s, 0.78, 3.93, 1.0 * s, 36);
-
-  // Pointer indicator line (skirt + cap)
-  nx = sin(ang); ny = -cos(ang);
-  gfx_set(0.95, 0.95, 0.94, 0.98);
-  draw_thick_line(cx + nx * (r_cap + 1.5 * s), cy + ny * (r_cap + 1.5 * s),
-                  cx + nx * (r_skirt - 0.8 * s), cy + ny * (r_skirt - 0.8 * s), 2.1 * s);
-
-  cap_style == 0 ? gfx_set(0.10, 0.10, 0.11, 0.96) : gfx_set(0.95, 0.95, 0.94, 0.96);
-  draw_thick_line(cx + nx * rad * 0.14, cy + ny * rad * 0.14,
-                  cx + nx * (r_cap - 0.8 * s), cy + ny * (r_cap - 0.8 * s), 2.0 * s);
+function draw_cached_api_knob(slot, px, py, r_px, ang, cap_type) local(pad, bx, by, bw) (
+  pad = ceil(r_px * 1.18) + 3;
+  bx = floor(px + 0.5) - pad;
+  by = floor(py + 0.5) - pad;
+  bw = max(2, pad * 2);
+  kcache[slot] != ang ? (
+    gfx_setimgdim(slot, bw, bw);
+    gfx_dest = slot;
+    gfx_a = 1.0;
+    gfx_mode = 0;
+    gfx_x = 0; gfx_y = 0;
+    gfx_blit(0, 1, 0, bx, by, bw, bw, 0, 0, bw, bw);
+    shade_api_knob(px - bx, py - by, r_px, ang, cap_type, bw);
+    kcache[slot] = ang;
+  );
+  gfx_dest = -1;
+  gfx_a = 1.0;
+  gfx_mode = 0;
+  gfx_x = bx; gfx_y = by;
+  gfx_blit(slot, 1, 0, 0, 0, bw, bw, bx, by, bw, bw);
 );
 
 // Draw 3mm/5mm hardware LED with bloom
@@ -1278,6 +1378,12 @@ function build_static_cache(s, ox, oy) local(
   gfx_set(0.78, 0.80, 0.82, 0.92);
   draw_centered_text(bx_c, y0 + 132 * s, "BUS COMPRESSOR");
 
+  // Two-tier API 2500 recessed horizontal panel seam
+  gfx_set(0.025, 0.028, 0.032, 0.96);
+  gfx_rect(x0 + ear_w, y0 + 188 * s, fw - 2.0 * ear_w, 3.0 * s);
+  gfx_set(0.24, 0.25, 0.27, 0.55);
+  gfx_rect(x0 + ear_w, y0 + 191 * s, fw - 2.0 * ear_w, 1.2 * s);
+
   // ============================================================================
   // BOTTOM 4 SECTIONS (COMPRESSOR | TONE | LINK | OUTPUT)
   // ============================================================================
@@ -1484,6 +1590,8 @@ y0 = oy + 4.0 * s;
 (gfx_w != cache_w || gfx_h != cache_h) ? (
   cache_w = gfx_w;
   cache_h = gfx_h;
+  _ki = 0;
+  loop(32, kcache[_ki] = -9999; _ki += 1;);
   build_static_cache(s, ox, oy);
 );
 
@@ -1811,14 +1919,14 @@ var_ang = -2.3561945 + ((var_rel_s - 0.05) / 2.95) * 4.712389;
 lnk_ang = -2.3561945 + (floor(link_idx + 0.5) / 5.0) * 4.712389;
 gn_ang  = -2.3561945 + (out_gain_db / 24.0) * 4.712389;
 
-draw_api_knob(mix_x, mix_y, sm_r,  mix_ang, 2, s);
-draw_api_knob(thr_x, ky,    big_r, thr_ang, 0, s);
-draw_api_knob(att_x, ky,    big_r, att_ang, 0, s);
-draw_api_knob(rat_x, ky,    big_r, rat_ang, 0, s);
-draw_api_knob(rel_x, ky,    big_r, rel_ang, 0, s);
-draw_api_knob(var_x, ky,    big_r, var_ang, 0, s);
-draw_api_knob(lnk_x, ky,    sm_r,  lnk_ang, 0, s);
-draw_api_knob(gn_x,  ky,    gn_r,  gn_ang,  1, s);
+draw_cached_api_knob(10, mix_x, mix_y, 24.0 * s, mix_ang, 2); // Charcoal Black Cap (MIX)
+draw_cached_api_knob(11, thr_x, ky,    26.5 * s, thr_ang, 1); // Satin Silver Cap (THRESH)
+draw_cached_api_knob(12, att_x, ky,    26.5 * s, att_ang, 0); // Celeste Blue Cap (ATTACK)
+draw_cached_api_knob(13, rat_x, ky,    26.5 * s, rat_ang, 0); // Celeste Blue Cap (RATIO)
+draw_cached_api_knob(14, rel_x, ky,    26.5 * s, rel_ang, 0); // Celeste Blue Cap (RELEASE)
+draw_cached_api_knob(15, var_x, ky,    26.5 * s, var_ang, 1); // Satin Silver Cap (VAR RELEASE)
+draw_cached_api_knob(16, lnk_x, ky,    24.0 * s, lnk_ang, 0); // Celeste Blue Cap (L/R LINK)
+draw_cached_api_knob(17, gn_x,  ky,    22.5 * s, gn_ang,  3); // API Crimson Red Cap (GAIN)
 
 // Live readout tooltip while dragging
 drag_ctrl >= 1 && drag_ctrl <= 9 ? (

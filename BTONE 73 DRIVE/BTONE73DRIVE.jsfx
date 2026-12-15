@@ -2,6 +2,7 @@ desc:BTONE 73 DRIVE
 author:BTONE
 version:1.0.1
 changelog: ReaPack now installs the GUI image assets automatically.
+about:Neve 1073-style preamp and overdrive pedal with transformer saturation, tilt EQ, soft clipping, Hi-Gain and Bright switches.
 tags:overdrive neve 1073 transformer saturation pedal
 options:no_meter
 provides:

@@ -19,6 +19,7 @@ All plugins are native JSFX (EEL2): zero-latency processing, resizable custom GU
 | Plugin | Type | Description |
 |--------|------|-------------|
 | **BTONE - 80 Series** | Channel Strip | British console strip: preamp, 84-style EQ, diode-bridge compressor, gate/expander and TMT |
+| **BTONE - B4000 E** | Channel Strip | SSL 4000 E-style console strip with preamp, filters, dynamics, expander/gate and 4-band EQ (Black/Brown modes) |
 | **BTONE - Classic Console** | Channel Strip | Modular analog console strip with preamp, 4-band EQ and compressor/limiter (SSL, Neve, API, Trident, Helios) |
 | **BTONE - Pultec EQP-1B** | Passive Tube EQ | Pultec-style low boost/attenuation and high boost/attenuation with bandwidth control |
 
@@ -152,6 +153,15 @@ If you prefer not to use ReaPack:
 ### BTONE - Classic Console
 **Category:** Channel Strip  
 **Controls:** preamp model (SSL 4000 E, Neve 1073, API 512C, Trident A-Range, Helios 69), 4-band EQ with SSL/Neve/API/Trident/Helios voicings, compressor/limiter, routing matrix and soft clipper.
+
+### BTONE - B4000 E
+**Category:** British Console Channel Strip  
+**Sections:**
+- **Preamp:** line/mic gain, Flip, XFMR transformer saturation, -20 dB pad and polarity invert
+- **Dynamics:** soft-knee VCA compressor and Expander/Gate with GR LEDs and stereo link
+- **Filters:** HPF/LPF with sidechain routing
+- **EQ:** 4-band parametric EQ with Black (242) and Brown (02) circuit modes
+- **Output:** calibrated output fader
 
 ### BTONE - API 2500 Bus Compressor
 **Category:** Stereo Bus Compressor  

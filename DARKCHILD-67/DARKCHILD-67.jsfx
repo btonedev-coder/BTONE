@@ -1,6 +1,9 @@
 desc:BTONE - Darkchild-67 (Fairchild 670 Emulation)
 author:BTONE
 version:1.2.1
+changelog:Initial ReaPack release.
+about:Fairchild 670-style vari-mu stereo compressor with feedback topology, program-dependent release and tube coloration.
+tags:dynamics compressor limiter vari-mu tube stereo dual-mono mid-side vintage btone
 options:no_meter
 
 // ============================================================

@@ -1,6 +1,7 @@
 desc:BTONE - Classic Console
 author:BTONE
-version: 1.0.0
+version:1.1.0
+changelog:New GUI with photorealistic 3D console knobs and cached rendering. Improved faceplate graphics and smoother knob interaction.
 about:Modular analog console channel strip. Preamp + 4-band EQ + compressor/limiter with SSL, Neve, API, Trident and Helios inspired voicings. Zero-latency JSFX.
 tags: channel strip eq compressor preamp analog console btone
 options:gfx_hz=60 no_meter want_all_kb
@@ -72,7 +73,32 @@ ext_noinit = 1;
 function db2lin(db) ( 10^(db/20); );
 function lin2db(x) ( 20*log10(max(abs(x),0.000000001)); );
 function clampf(x,lo,hi) ( x<lo ? lo : x>hi ? hi : x; );
+function clamp(x,lo,hi) ( x<lo ? lo : x>hi ? hi : x; );
 function sat_soft(x) ( x>3 ? 1 : x<-3 ? -1 : x*(27+x*x)/(27+9*x*x); );
+function sstep(e0,e1,x) local(t) ( t = clampf((x-e0)/(e1-e0),0,1); t*t*(3-2*t); );
+function smin(a,b,k) local(h) ( h = clampf(0.5+0.5*(b-a)/k,0,1); b*(1-h)+a*h-k*h*(1-h); );
+
+function api_tapered_seg(px,py,ay,by,ra,rb) local(t,cy,rr) (
+  t = clampf((py-ay)/(by-ay),0.0,1.0);
+  cy = ay + t*(by-ay);
+  rr = ra + t*(rb-ra);
+  sqrt(px*px + (py-cy)*(py-cy)) - rr;
+);
+function api_round_box(px,py,bx,by,rad) local(qx,qy) (
+  qx = abs(px) - bx; qy = abs(py) - by;
+  sqrt(max(qx,0.0)*max(qx,0.0) + max(qy,0.0)*max(qy,0.0)) + min(max(qx,qy),0.0) - rad;
+);
+function api_knob_sdf(lx,ly,r_px) local(x,y,d_core,d_nose,d_side,d_bot,d) (
+  x = lx/r_px; y = ly/r_px;
+  d_core = sqrt(x*x + y*y) - 0.660;
+  d_nose = api_tapered_seg(x,y,0.42,0.885,0.245,0.115);
+  d_side = api_round_box(abs(x)-0.562,y,0.120,0.132,0.085);
+  d_bot  = api_round_box(x,y+0.562,0.132,0.120,0.085);
+  d = smin(d_core,d_nose,0.105);
+  d = smin(d,d_side,0.068);
+  d = smin(d,d_bot,0.068);
+  d * r_px;
+);
 
 function set_biq(idx) local(a0) (
   a0 = g_a0;
@@ -708,20 +734,903 @@ function load_dyn_skin(m) (
   );
 );
 
-function draw_knob_ptr(x,y,ang,r0,r1,pr,pg,pb)
-  local(ca,sa,px,py,ax,ay,nx,ny) (
-  ca = cos(ang); sa = sin(ang);
-  px = x + ca*r0; py = y - sa*r0;
-  ax = x + ca*r1; ay = y - sa*r1;
-  nx = sa*0.50; ny = ca*0.50;
-  col(pr,pg,pb);
-  u_line(px-nx, py-ny, ax-nx, ay-ny);
-  u_line(px+nx, py+ny, ax+nx, ay+ny);
-  u_line(px, py, ax, ay);
+function setup_rgb_cap_pal(cr,cg,cb) local(r,g,b) (
+  r = clampf(cr/255,0,1); g = clampf(cg/255,0,1); b = clampf(cb/255,0,1);
+  KPAL[0]=r; KPAL[1]=g; KPAL[2]=b;
+  KPAL[3]=clampf(r*1.26+0.075,0,1); KPAL[4]=clampf(g*1.26+0.075,0,1); KPAL[5]=clampf(b*1.26+0.075,0,1);
+  KPAL[6]=r*0.48; KPAL[7]=g*0.48; KPAL[8]=b*0.48;
 );
 
-function hw_knob_c(x,y,r,id,sidx,val,lo,hi,st,defv,shape,cr,cg,cb,pr,pg,pb,lr,lg,lb,label,showval)
-  local(hit,nv,fr,ang,i,px,py,sens,fl_a,fx,fy) (
+function setup_fluted_rgb_pal(cr,cg,cb) local(r,g,b,mxv) (
+  mxv = max(cr,max(cg,cb));
+  mxv < 85 ? (
+    KPAL[0]=0.227; KPAL[1]=0.251; KPAL[2]=0.275;
+    KPAL[3]=0.355; KPAL[4]=0.384; KPAL[5]=0.415;
+    KPAL[6]=0.125; KPAL[7]=0.141; KPAL[8]=0.157;
+    KPAL[9]=0.155; KPAL[10]=0.173; KPAL[11]=0.192;
+    KPAL[12]=0.285; KPAL[13]=0.310; KPAL[14]=0.338;
+    KPAL[15]=0.430; KPAL[16]=0.460; KPAL[17]=0.495;
+  ) : (cr > cg*1.4 && cr > cb*1.4) || (cb > cr*1.22 && cb > cg*1.08) || (cr > 125 && cg > 95 && cb < 100) ? (
+    r = clampf(cr/255,0,1); g = clampf(cg/255,0,1); b = clampf(cb/255,0,1);
+    KPAL[0]=r; KPAL[1]=g; KPAL[2]=b;
+    KPAL[3]=clampf(r*1.28+0.08,0,1); KPAL[4]=clampf(g*1.28+0.08,0,1); KPAL[5]=clampf(b*1.28+0.08,0,1);
+    KPAL[6]=r*0.44; KPAL[7]=g*0.44; KPAL[8]=b*0.44;
+    KPAL[9]=0.265; KPAL[10]=0.294; KPAL[11]=0.325;
+    KPAL[12]=0.545; KPAL[13]=0.576; KPAL[14]=0.612;
+    KPAL[15]=0.805; KPAL[16]=0.835; KPAL[17]=0.868;
+  ) : (
+    KPAL[0]=0.353; KPAL[1]=0.384; KPAL[2]=0.416;
+    KPAL[3]=0.535; KPAL[4]=0.568; KPAL[5]=0.608;
+    KPAL[6]=0.196; KPAL[7]=0.220; KPAL[8]=0.243;
+    KPAL[9]=0.265; KPAL[10]=0.294; KPAL[11]=0.325;
+    KPAL[12]=0.545; KPAL[13]=0.576; KPAL[14]=0.612;
+    KPAL[15]=0.805; KPAL[16]=0.835; KPAL[17]=0.868;
+  );
+);
+
+function setup_marconi_rgb_pal(cr,cg,cb) (
+  (cr > cg*1.4 && cr > cb*1.4) ? (
+    KPAL[0]=0.730; KPAL[1]=0.172; KPAL[2]=0.141;
+    KPAL[3]=0.860; KPAL[4]=0.290; KPAL[5]=0.240;
+    KPAL[6]=0.400; KPAL[7]=0.072; KPAL[8]=0.058;
+    KPAL[9]=0.165; KPAL[10]=0.208; KPAL[11]=0.251;
+    KPAL[12]=0.282; KPAL[13]=0.349; KPAL[14]=0.412;
+    KPAL[15]=0.435; KPAL[16]=0.515; KPAL[17]=0.595;
+  ) : (cb > cr*1.20 && cb >= cg) ? (
+    KPAL[0]=0.102; KPAL[1]=0.369; KPAL[2]=0.698;
+    KPAL[3]=0.220; KPAL[4]=0.525; KPAL[5]=0.865;
+    KPAL[6]=0.047; KPAL[7]=0.180; KPAL[8]=0.370;
+    KPAL[9]=0.157; KPAL[10]=0.200; KPAL[11]=0.243;
+    KPAL[12]=0.275; KPAL[13]=0.341; KPAL[14]=0.404;
+    KPAL[15]=0.425; KPAL[16]=0.505; KPAL[17]=0.585;
+  ) : (cr > 125 && cg > 95 && cb < 100) ? (
+    KPAL[0]=0.720; KPAL[1]=0.560; KPAL[2]=0.280;
+    KPAL[3]=0.865; KPAL[4]=0.720; KPAL[5]=0.420;
+    KPAL[6]=0.380; KPAL[7]=0.275; KPAL[8]=0.115;
+    KPAL[9]=0.165; KPAL[10]=0.208; KPAL[11]=0.251;
+    KPAL[12]=0.282; KPAL[13]=0.349; KPAL[14]=0.412;
+    KPAL[15]=0.435; KPAL[16]=0.515; KPAL[17]=0.595;
+  ) : (
+    KPAL[0]=0.565; KPAL[1]=0.592; KPAL[2]=0.624;
+    KPAL[3]=0.715; KPAL[4]=0.742; KPAL[5]=0.772;
+    KPAL[6]=0.320; KPAL[7]=0.340; KPAL[8]=0.365;
+    KPAL[9]=0.165; KPAL[10]=0.184; KPAL[11]=0.208;
+    KPAL[12]=0.282; KPAL[13]=0.310; KPAL[14]=0.345;
+    KPAL[15]=0.425; KPAL[16]=0.460; KPAL[17]=0.500;
+  );
+);
+
+function shade_ssl_knob(ocx,ocy,r_px,ang,cr,cg,cb,pr,pg,pb,bw)
+  local(ix,iy,dx,dy,r,u,ca,sa,lx,ly,ux,uy,ldot,
+        th,c7,s7,u_lobe,slope,nx_l,ny_l,nlen,l_lobe,
+        t,v,cov,aa,d_ptr,sh_d,b_in,b_out,p_r,p_g,p_b) (
+  setup_rgb_cap_pal(cr,cg,cb);
+  p_r = clampf(pr/255,0,1); p_g = clampf(pg/255,0,1); p_b = clampf(pb/255,0,1);
+  ca = cos(ang); sa = sin(ang);
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx*dx + dy*dy);
+      u = r / r_px;
+      u <= 1.22 ? (
+        ux = r > 0.001 ? dx/r : 0.0;
+        uy = r > 0.001 ? dy/r : -1.0;
+        ldot = ux*(-0.55) + uy*(-0.835);
+        t = 0.5 + 0.5*(clampf(dx/r_px,-1,1)*(-0.55) + clampf(dy/r_px,-1,1)*(-0.835));
+        r_px*0.96 < r ? (
+          sh_d = sqrt((dx - r_px*0.025)*(dx - r_px*0.025) + (dy - r_px*0.085)*(dy - r_px*0.085))/r_px;
+          aa = 1.0 - sstep(0.88,1.15,sh_d);
+          v = 1.0 - sstep(0.97,1.05,u);
+          aa = clampf(max(aa*0.56, v*0.62),0.0,0.72);
+          aa > 0.004 ? ( gfx_set(0.02,0.025,0.035,aa); gfx_rect(ix,iy,1,1); );
+        );
+        u <= 1.015 ? (
+          cov = clampf(r_px + 0.55 - r, 0.0, 1.0);
+          cov > 0.004 ? (
+            v = clampf((u - 0.87)/0.13,0,1);
+            aa = clampf(0.45 + 0.55*ldot,0.05,1.0);
+            b_in  = sstep(0.945,0.968,u)*(1.0 - sstep(0.968,0.985,u));
+            b_out = sstep(0.974,1.000,u);
+            v = (0.16 + 0.14*aa + 0.10*b_in*(0.4+0.6*aa))*(1.0 - 0.65*b_out);
+            gfx_r = v*0.94; gfx_g = v*0.99; gfx_b = v*1.08;
+            lx = dx*ca + dy*sa;
+            ly = dx*sa - dy*ca;
+            th = atan2(lx,ly);
+            c7 = cos(7.0*th); s7 = sin(7.0*th);
+            u_lobe = 0.808 + 0.056*c7;
+            u > u_lobe && u <= u_lobe + 0.036 ? (
+              aa = 1.0 - sstep(u_lobe, u_lobe + 0.034, u);
+              gfx_r *= (1.0 - 0.64*aa); gfx_g *= (1.0 - 0.64*aa); gfx_b *= (1.0 - 0.64*aa);
+            );
+            u <= u_lobe + (0.6/r_px) ? (
+              aa = clampf((u_lobe - u)*r_px + 0.55,0,1);
+              slope = -7.0*0.056*s7/u_lobe;
+              nx_l = ux - slope*(-uy); ny_l = uy - slope*ux;
+              nlen = max(0.001, sqrt(nx_l*nx_l + ny_l*ny_l));
+              nx_l /= nlen; ny_l /= nlen;
+              l_lobe = nx_l*(-0.55) + ny_l*(-0.835);
+              b_in = sstep(u_lobe - 0.042, u_lobe - 0.012, u);
+              b_out = sstep(u_lobe - 0.015, u_lobe, u);
+              v = 0.22 + 0.08*t + 0.16*b_in*clampf(0.35+0.65*l_lobe,0.05,1.0);
+              v *= (1.0 - 0.42*b_out);
+              gfx_r = gfx_r*(1-aa) + (v*0.94)*aa;
+              gfx_g = gfx_g*(1-aa) + (v*0.99)*aa;
+              gfx_b = gfx_b*(1-aa) + (v*1.07)*aa;
+            );
+            u <= 0.702 ? (
+              aa = clampf((0.695 - u)*r_px + 0.55,0,1);
+              b_in = sstep(0.662,0.680,u)*(1.0 - sstep(0.682,0.695,u));
+              v = 0.20 + 0.06*ldot + 0.08*b_in*clampf(0.45+0.55*ldot,0.1,1.0);
+              gfx_r = gfx_r*(1-aa) + (v*0.94)*aa;
+              gfx_g = gfx_g*(1-aa) + (v*0.99)*aa;
+              gfx_b = gfx_b*(1-aa) + (v*1.07)*aa;
+            );
+            u <= 0.666 ? (
+              aa = clampf((0.664 - u)*r_px + 0.55,0,1);
+              gfx_r = gfx_r*(1-aa) + 0.095*aa;
+              gfx_g = gfx_g*(1-aa) + 0.100*aa;
+              gfx_b = gfx_b*(1-aa) + 0.115*aa;
+            );
+            u <= 0.632 ? (
+              aa = clampf((0.625 - u)*r_px + 0.55,0,1);
+              b_in = sstep(0.586,0.616,u);
+              b_out = sstep(0.614,0.625,u);
+              v = (0.44 + 0.12*t)*(1-b_in) + clampf(0.46+0.48*ldot,0.06,1.0)*b_in;
+              v *= (1.0 - 0.30*b_out);
+              gfx_r = gfx_r*(1-aa) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*aa;
+              gfx_g = gfx_g*(1-aa) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*aa;
+              gfx_b = gfx_b*(1-aa) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*aa;
+            );
+            v = max(0.85, 0.042*r_px);
+            d_ptr = clampf(ly, 0.0, 0.54*r_px);
+            d_ptr = sqrt(lx*lx + (ly-d_ptr)*(ly-d_ptr)) - v;
+            d_ptr > 0.0 && d_ptr < max(1.0, 0.025*r_px) ? (
+              v = (1.0 - d_ptr/max(1.0,0.025*r_px))*0.34;
+              gfx_r *= (1-v); gfx_g *= (1-v); gfx_b *= (1-v);
+            );
+            d_ptr <= 0.7 ? (
+              v = clampf(0.65 - d_ptr,0,1);
+              sh_d = clampf(0.92 + 0.06*t, 0.85, 1.0);
+              gfx_r = gfx_r*(1-v) + (p_r*sh_d)*v;
+              gfx_g = gfx_g*(1-v) + (p_g*sh_d)*v;
+              gfx_b = gfx_b*(1-v) + (p_b*sh_d)*v;
+            );
+            gfx_a = cov; gfx_rect(ix,iy,1,1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+function shade_fluted_knob(ocx,ocy,r_px,ang,cr,cg,cb,pr,pg,pb,bw)
+  local(ix,iy,dx,dy,r,u,ca,sa,lx,ly,ux,uy,ldot,n_fl,
+        th,c_fl,s_fl,u_out,t,v,cov,aa,p_r,p_g,p_b) (
+  setup_fluted_rgb_pal(cr,cg,cb);
+  p_r = clampf(pr/255,0,1); p_g = clampf(pg/255,0,1); p_b = clampf(pb/255,0,1);
+  ca = cos(ang); sa = sin(ang);
+  n_fl = r_px >= 19 ? 18 : 14;
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx*dx + dy*dy);
+      u = r / r_px;
+      u <= 1.15 ? (
+        ux = r > 0.001 ? dx/r : 0;
+        uy = r > 0.001 ? dy/r : -1;
+        ldot = ux*(-0.55) + uy*(-0.835);
+        t = 0.5 + 0.5*(clampf(dx/r_px,-1,1)*(-0.55) + clampf(dy/r_px,-1,1)*(-0.835));
+        r_px*1.005 < r ? (
+          v = sqrt((dx - r_px*0.02)*(dx - r_px*0.02) + (dy - r_px*0.08)*(dy - r_px*0.08))/r_px;
+          aa = 1.0 - sstep(0.88,1.11,v);
+          aa > 0.004 ? ( gfx_set(0.03,0.04,0.055,0.42*aa*aa); gfx_rect(ix,iy,1,1); );
+        );
+        u <= 1.015 ? (
+          cov = clampf(r_px + 0.55 - r, 0, 1);
+          cov > 0.004 ? (
+            v = clampf((u - 0.825)/0.175,0,1);
+            aa = 0.5 + 0.5*pow(abs(ux*0.78 - uy*0.62),1.5);
+            aa = clampf((0.5 + 0.5*ldot)*0.72 + aa*0.28,0,1);
+            aa *= (0.62 + 0.38*sstep(0.0,0.14,v))*(1.0 - 0.42*sstep(0.84,1.0,v));
+            gfx_r = KPAL[9]  + (KPAL[15]-KPAL[9])*aa;
+            gfx_g = KPAL[10] + (KPAL[16]-KPAL[10])*aa;
+            gfx_b = KPAL[11] + (KPAL[17]-KPAL[11])*aa;
+            u < 0.835 ? (
+              aa = clampf((0.835 - u)*r_px + 0.55,0,1);
+              gfx_r = gfx_r*(1-aa) + 0.078*aa;
+              gfx_g = gfx_g*(1-aa) + 0.090*aa;
+              gfx_b = gfx_b*(1-aa) + 0.110*aa;
+            );
+            lx = dx*ca + dy*sa;
+            ly = dx*sa - dy*ca;
+            u <= 0.825 ? (
+              th = atan2(lx,ly);
+              c_fl = cos(n_fl*th); s_fl = sin(n_fl*th);
+              u_out = 0.778 + 0.032*c_fl;
+              u <= u_out + (0.6/r_px) ? (
+                aa = clampf((u_out - u)*r_px + 0.55,0,1);
+                v = sqrt(1 + 0.62*s_fl*s_fl);
+                v = ((ux + 0.78*s_fl*(-uy))*(-0.55) + (uy + 0.78*s_fl*ux)*(-0.835))/v;
+                v = clampf(0.48 + 0.50*v,0.04,1.0)*(0.76 + 0.24*(0.5 + 0.5*c_fl));
+                gfx_r = gfx_r*(1-aa) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*aa;
+                gfx_g = gfx_g*(1-aa) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*aa;
+                gfx_b = gfx_b*(1-aa) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*aa;
+              );
+            );
+            u <= 0.648 ? (
+              aa = clampf((0.642 - u)*r_px + 0.55,0,1);
+              v = clampf(0.38 + 0.48*t + 0.14*ldot*sstep(0.575,0.642,u),0.1,0.96);
+              gfx_r = gfx_r*(1-aa) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*aa;
+              gfx_g = gfx_g*(1-aa) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*aa;
+              gfx_b = gfx_b*(1-aa) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*aa;
+            );
+            u <= 0.512 ? (
+              aa = clampf((0.505 - u)*r_px + 0.55,0,1);
+              v = 0.35 + 0.45*t;
+              u > 0.465 ? ( v -= 0.28*sstep(0.465,0.505,u)*clampf(0.65+0.35*ldot,0.25,1.0); );
+              v = clampf(v,0.08,0.95);
+              gfx_r = gfx_r*(1-aa) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*aa;
+              gfx_g = gfx_g*(1-aa) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*aa;
+              gfx_b = gfx_b*(1-aa) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*aa;
+            );
+            v = max(0.85, 0.044*r_px);
+            aa = clampf(ly, 0.14*r_px, 0.78*r_px);
+            aa = sqrt(lx*lx + (ly-aa)*(ly-aa)) - v;
+            aa < 0.75 ? (
+              v = clampf(0.65 - aa,0,1);
+              gfx_r = gfx_r*(1-v) + (0.95*p_r)*v;
+              gfx_g = gfx_g*(1-v) + (0.96*p_g)*v;
+              gfx_b = gfx_b*(1-v) + (0.97*p_b)*v;
+            );
+            gfx_a = cov; gfx_rect(ix,iy,1,1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+function shade_marconi_knob(ocx,ocy,r_px,ang,cr,cg,cb,pr,pg,pb,bw)
+  local(ix,iy,dx,dy,r,u,ca,sa,lx,ly,ux,uy,ldot,
+        t,v,d_f,d_r,d_top,wf,wr,cov,b_t,nx_b,ny_b,p_r,p_g,p_b) (
+  setup_marconi_rgb_pal(cr,cg,cb);
+  p_r = clampf(pr/255,0,1); p_g = clampf(pg/255,0,1); p_b = clampf(pb/255,0,1);
+  ca = cos(ang); sa = sin(ang);
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx*dx + dy*dy);
+      u = r / r_px;
+      u <= 1.15 ? (
+        ux = r > 0.001 ? dx/r : 0;
+        uy = r > 0.001 ? dy/r : -1;
+        ldot = ux*(-0.55) + uy*(-0.835);
+        r_px*1.005 < r ? (
+          v = sqrt((dx - r_px*0.02)*(dx - r_px*0.02) + (dy - r_px*0.08)*(dy - r_px*0.08))/r_px;
+          t = 1.0 - sstep(0.88,1.11,v);
+          t > 0.004 ? ( gfx_set(0.03,0.04,0.055,0.42*t*t); gfx_rect(ix,iy,1,1); );
+        );
+        u <= 1.015 ? (
+          cov = clampf(r_px + 0.55 - r, 0, 1);
+          cov > 0.004 ? (
+            v = clampf((u - 0.81)/0.19,0,1);
+            t = 0.5 + 0.5*pow(abs(ux*0.78 - uy*0.62),1.5);
+            t = clampf((0.5 + 0.5*ldot)*0.74 + t*0.26,0,1);
+            t *= (0.64 + 0.36*sstep(0.0,0.14,v))*(1.0 - 0.40*sstep(0.84,1.0,v));
+            gfx_r = KPAL[9]  + (KPAL[15]-KPAL[9])*t;
+            gfx_g = KPAL[10] + (KPAL[16]-KPAL[10])*t;
+            gfx_b = KPAL[11] + (KPAL[17]-KPAL[11])*t;
+            u < 0.818 ? (
+              t = clampf((0.815 - u)*r_px + 0.55,0,1);
+              gfx_r = gfx_r*(1-t) + 0.072*t;
+              gfx_g = gfx_g*(1-t) + 0.084*t;
+              gfx_b = gfx_b*(1-t) + 0.102*t;
+            );
+            u <= 0.742 ? (
+              t = clampf((0.735 - u)*r_px + 0.55,0,1);
+              v = clampf(0.45 + 0.50*ldot + 0.20*pow(max(0,ldot),3),0.05,1.0);
+              gfx_r = gfx_r*(1-t) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*t;
+              gfx_g = gfx_g*(1-t) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*t;
+              gfx_b = gfx_b*(1-t) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*t;
+            );
+            lx = dx*ca + dy*sa;
+            ly = dx*sa - dy*ca;
+            wf = (0.142 - 0.052*clampf((ly - 0.36*r_px)/(0.54*r_px),0,1))*r_px;
+            t = abs(lx) - (wf - 0.032*r_px);
+            v = ly - (0.91*r_px - 0.032*r_px);
+            d_f = ly < 0 ? 999 : (min(max(t,v),0) + sqrt(max(t,0)*max(t,0) + max(v,0)*max(v,0)) - 0.032*r_px);
+            wr = (0.152 - 0.028*clampf((-ly - 0.36*r_px)/(0.46*r_px),0,1))*r_px;
+            t = abs(lx) - (wr - 0.035*r_px);
+            v = (-ly) - (0.83*r_px - 0.035*r_px);
+            d_r = ly > 0 ? 999 : (min(max(t,v),0) + sqrt(max(t,0)*max(t,0) + max(v,0)*max(v,0)) - 0.035*r_px);
+            d_top = min(r - 0.555*r_px, min(d_f,d_r));
+            d_top > 0 && d_top < 0.065*r_px && u <= 0.815 ? (
+              t = (1.0 - d_top/(0.065*r_px))*clampf(0.45 - 0.35*ldot,0.15,0.78);
+              gfx_r *= (1 - 0.52*t); gfx_g *= (1 - 0.52*t); gfx_b *= (1 - 0.52*t);
+            );
+            d_top <= 0.6 ? (
+              t = clampf(0.6 - d_top,0,1);
+              b_t = sstep(-0.060*r_px,0.0,d_top);
+              (r - 0.555*r_px) <= min(d_f,d_r) ? ( nx_b = ux; ny_b = uy; ) : (
+                v = (lx >= 0 ? 1 : -1)*clampf(abs(lx)/(0.03*r_px),0,1);
+                nx_b = v*ca; ny_b = v*sa;
+                ly > 0.82*r_px ? ( nx_b = nx_b*0.55 + sa*0.65; ny_b = ny_b*0.55 - ca*0.65; ) :
+                ly < -0.75*r_px ? ( nx_b = nx_b*0.55 - sa*0.65; ny_b = ny_b*0.55 + ca*0.65; );
+                v = max(0.001, sqrt(nx_b*nx_b + ny_b*ny_b));
+                nx_b /= v; ny_b /= v;
+              );
+              v = 0.56 + 0.16*(clampf(dx/r_px,-1,1)*(-0.55) + clampf(dy/r_px,-1,1)*(-0.835));
+              v = v*(1-b_t) + clampf(0.44 + 0.48*(nx_b*(-0.55) + ny_b*(-0.835)),0.05,1.0)*b_t;
+              gfx_r = gfx_r*(1-t) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*t;
+              gfx_g = gfx_g*(1-t) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*t;
+              gfx_b = gfx_b*(1-t) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*t;
+            );
+            u <= 0.422 ? (
+              t = clampf((0.415 - u)*r_px + 0.55,0,1);
+              b_t = sstep(0.350,0.415,u);
+              v = 0.50 + 0.09*(clampf(dx/r_px,-1,1)*0.55 + clampf(dy/r_px,-1,1)*0.835);
+              v = v*(1-b_t) + clampf(0.44 + 0.44*((-ux)*(-0.55) + (-uy)*(-0.835)),0.08,0.94)*b_t;
+              gfx_r = gfx_r*(1-t) + (KPAL[6] + (KPAL[3]-KPAL[6])*v)*t;
+              gfx_g = gfx_g*(1-t) + (KPAL[7] + (KPAL[4]-KPAL[7])*v)*t;
+              gfx_b = gfx_b*(1-t) + (KPAL[8] + (KPAL[5]-KPAL[8])*v)*t;
+            );
+            v = max(0.88, 0.042*r_px);
+            t = clampf(ly, 0.46*r_px, 0.90*r_px);
+            t = sqrt(lx*lx + (ly-t)*(ly-t)) - v;
+            t < 0.75 ? (
+              t = clampf(0.65 - t,0,1);
+              gfx_r = gfx_r*(1-t) + (0.95*p_r)*t;
+              gfx_g = gfx_g*(1-t) + (0.96*p_g)*t;
+              gfx_b = gfx_b*(1-t) + (0.97*p_b)*t;
+            );
+            gfx_a = cov; gfx_rect(ix,iy,1,1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+function shade_api_knob(ocx,ocy,r_px,ang,cr,cg,cb,bw)
+  local(ix,iy,dx,dy,r,u,ca,sa,lx,ly,ux,uy,ldot,t,
+        d,dx_s,dy_s,d_sh,eps,dpx,dpy,gnx,gny,snx,sny,glen,
+        bev_w,bev_t,n3x,n3y,n3z,n3l,dif,spec,v,cov,aa,
+        sh_a,grain,h_hash,ring_a,trench_a,cap_a,rec_sh,rim_catch,mr,mg,mb) (
+  setup_rgb_cap_pal(cr,cg,cb);
+  ca = cos(ang); sa = sin(ang);
+  eps = 0.65;
+  bev_w = max(2.0, 0.068*r_px);
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx*dx + dy*dy);
+      u = r / r_px;
+      u <= 1.24 ? (
+        lx = dx*ca + dy*sa;
+        ly = dx*sa - dy*ca;
+        dx_s = dx - 0.060*r_px;
+        dy_s = dy - 0.095*r_px;
+        d_sh = api_knob_sdf(dx_s*ca + dy_s*sa, dx_s*sa - dy_s*ca, r_px);
+        sh_a = 1.0 - sstep(-1.0, 4.5 + 0.06*r_px, d_sh);
+        sh_a = clampf(sh_a*0.58, 0.0, 0.62);
+        d = api_knob_sdf(lx, ly, r_px);
+        d > -0.4 && d < 2.2 ? (
+          aa = 1.0 - sstep(-0.2, 2.2, d);
+          sh_a = max(sh_a, aa*0.48);
+        );
+        sh_a > 0.005 && d > -0.6 ? (
+          gfx_set(0.012,0.014,0.020,sh_a);
+          gfx_rect(ix,iy,1,1);
+        );
+        d <= 0.75 ? (
+          cov = clampf(0.55 - d, 0.0, 1.0);
+          cov > 0.004 ? (
+            ux = r > 0.001 ? dx/r : 0.0;
+            uy = r > 0.001 ? dy/r : -1.0;
+            ldot = ux*(-0.55) + uy*(-0.835);
+            t = 0.5 + 0.5*(clampf(dx/r_px,-1,1)*(-0.55) + clampf(dy/r_px,-1,1)*(-0.835));
+            dpx = api_knob_sdf(lx+eps,ly,r_px) - api_knob_sdf(lx-eps,ly,r_px);
+            dpy = api_knob_sdf(lx,ly+eps,r_px) - api_knob_sdf(lx,ly-eps,r_px);
+            gnx = dpx*ca + dpy*sa;
+            gny = dpx*sa - dpy*ca;
+            glen = max(0.0001, sqrt(gnx*gnx + gny*gny));
+            snx = gnx/glen; sny = gny/glen;
+            bev_t = 1.0 - sstep(-bev_w, 0.0, d);
+            n3x = snx*(0.28 + 0.68*(1.0 - bev_t));
+            n3y = sny*(0.28 + 0.68*(1.0 - bev_t));
+            n3z = 0.85 - 0.50*(1.0 - bev_t);
+            n3l = sqrt(n3x*n3x + n3y*n3y + n3z*n3z);
+            n3x /= n3l; n3y /= n3l; n3z /= n3l;
+            dif = clampf(n3x*(-0.58) + n3y*(-0.76) + n3z*0.29, -0.35, 1.0);
+            spec = pow(clampf(n3x*(-0.42) + n3y*(-0.58) + n3z*0.69, 0.0, 1.0), 8.0);
+            h_hash = ((ix*73856093) ~ (iy*19349663)) & 255;
+            grain = (h_hash/255.0 - 0.5)*0.032;
+            v = 0.50 + 0.24*dif + 0.14*spec + 0.08*t + grain;
+            aa = sstep(-1.3, 0.2, d);
+            v = v*(0.86 + 0.14*bev_t)*(1.0 - 0.42*aa);
+            mr = clampf(v*0.985,0,1); mg = clampf(v*1.000,0,1); mb = clampf(v*1.022,0,1);
+            u <= 0.632 ? (
+              ring_a = clampf((0.625 - u)*r_px + 0.55,0,1);
+              aa = sstep(0.568,0.596,u)*(1.0 - sstep(0.600,0.625,u));
+              v = 0.54 + 0.16*ldot + 0.18*aa*clampf(0.45+0.65*ldot,0.05,1.0) + grain*0.7;
+              mr = mr*(1-ring_a) + clampf(v*0.985,0,1)*ring_a;
+              mg = mg*(1-ring_a) + clampf(v*1.000,0,1)*ring_a;
+              mb = mb*(1-ring_a) + clampf(v*1.022,0,1)*ring_a;
+            );
+            u <= 0.570 ? (
+              trench_a = clampf((0.566 - u)*r_px + 0.55,0,1);
+              mr = mr*(1-trench_a) + 0.075*trench_a;
+              mg = mg*(1-trench_a) + 0.080*trench_a;
+              mb = mb*(1-trench_a) + 0.090*trench_a;
+            );
+            u <= 0.548 ? (
+              cap_a = clampf((0.542 - u)*r_px + 0.55,0,1);
+              rec_sh = sstep(0.42,0.542,u)*clampf(ldot,0,1);
+              rim_catch = sstep(0.48,0.542,u)*clampf(-ldot,0,1);
+              v = 0.42 + 0.24*(1-t) + 0.18*(1 - u/0.542) + rim_catch*0.16 - rec_sh*0.30;
+              v = clampf(v,0.04,1.0);
+              mr = mr*(1-cap_a) + clampf(KPAL[0] + (KPAL[3]-KPAL[0])*v + grain*1.15,0,1)*cap_a;
+              mg = mg*(1-cap_a) + clampf(KPAL[1] + (KPAL[4]-KPAL[1])*v + grain*1.15,0,1)*cap_a;
+              mb = mb*(1-cap_a) + clampf(KPAL[2] + (KPAL[5]-KPAL[2])*v + grain*1.15,0,1)*cap_a;
+            );
+            gfx_r = mr; gfx_g = mg; gfx_b = mb;
+            gfx_a = cov; gfx_rect(ix,iy,1,1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+function shade_vintage_console_knob(ocx,ocy,r_px,ang,shape,cr,cg,cb,pr,pg,pb,bw)
+  local(ix,iy,dx,dy,r,u,ca,sa,lx,ly,ux,uy,ldot,t,v,cov,aa,d_ptr,sh_d,b_in,b_out,p_r,p_g,p_b) (
+  setup_rgb_cap_pal(cr,cg,cb);
+  p_r = clampf(pr/255,0,1); p_g = clampf(pg/255,0,1); p_b = clampf(pb/255,0,1);
+  ca = cos(ang); sa = sin(ang);
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx*dx + dy*dy);
+      u = r / r_px;
+      u <= 1.18 ? (
+        ux = r > 0.001 ? dx/r : 0;
+        uy = r > 0.001 ? dy/r : -1;
+        ldot = ux*(-0.55) + uy*(-0.835);
+        t = 0.5 + 0.5*(clampf(dx/r_px,-1,1)*(-0.55) + clampf(dy/r_px,-1,1)*(-0.835));
+        r_px*0.97 < r ? (
+          sh_d = sqrt((dx - r_px*0.03)*(dx - r_px*0.03) + (dy - r_px*0.085)*(dy - r_px*0.085))/r_px;
+          aa = 1.0 - sstep(0.88,1.14,sh_d);
+          aa > 0.004 ? ( gfx_set(0.02,0.024,0.032,0.52*aa*aa); gfx_rect(ix,iy,1,1); );
+        );
+        u <= 1.015 ? (
+          cov = clampf(r_px + 0.55 - r,0,1);
+          cov > 0.004 ? (
+            b_in = sstep(0.85,0.95,u);
+            b_out = sstep(0.95,1.00,u);
+            v = (0.36 + 0.34*t)*(1-b_in) + clampf(0.45+0.48*ldot,0.06,1.0)*b_in;
+            v *= (1 - 0.38*b_out);
+            shape == 3 ? (
+              gfx_r = v*0.18; gfx_g = v*0.18; gfx_b = v*0.20;
+              u <= 0.85 ? (
+                aa = clampf((0.845 - u)*r_px + 0.55,0,1);
+                v = clampf(0.42 + 0.44*t + 0.12*ldot*sstep(0.70,0.845,u),0.06,0.98);
+                gfx_r = gfx_r*(1-aa) + (KPAL[6]+(KPAL[3]-KPAL[6])*v)*aa;
+                gfx_g = gfx_g*(1-aa) + (KPAL[7]+(KPAL[4]-KPAL[7])*v)*aa;
+                gfx_b = gfx_b*(1-aa) + (KPAL[8]+(KPAL[5]-KPAL[8])*v)*aa;
+              );
+              u <= 0.46 ? (
+                aa = clampf((0.455 - u)*r_px + 0.55,0,1);
+                v = 0.48 + 0.36*t;
+                gfx_r = gfx_r*(1-aa) + (0.62*v)*aa;
+                gfx_g = gfx_g*(1-aa) + (0.60*v)*aa;
+                gfx_b = gfx_b*(1-aa) + (0.56*v)*aa;
+              );
+            ) : (
+              gfx_r = KPAL[6] + (KPAL[3]-KPAL[6])*v;
+              gfx_g = KPAL[7] + (KPAL[4]-KPAL[7])*v;
+              gfx_b = KPAL[8] + (KPAL[5]-KPAL[8])*v;
+              u <= 0.66 && u >= 0.60 ? (
+                aa = sstep(0.60,0.63,u)*(1-sstep(0.63,0.66,u));
+                gfx_r *= (1-0.25*aa); gfx_g *= (1-0.25*aa); gfx_b *= (1-0.25*aa);
+              );
+            );
+            lx = dx*ca + dy*sa;
+            ly = dx*sa - dy*ca;
+            v = max(0.85, 0.044*r_px);
+            d_ptr = clampf(ly, 0.22*r_px, 0.80*r_px);
+            d_ptr = sqrt(lx*lx + (ly-d_ptr)*(ly-d_ptr)) - v;
+            d_ptr <= 0.7 ? (
+              v = clampf(0.65 - d_ptr,0,1);
+              gfx_r = gfx_r*(1-v) + p_r*v;
+              gfx_g = gfx_g*(1-v) + p_g*v;
+              gfx_b = gfx_b*(1-v) + p_b*v;
+            );
+            gfx_a = cov; gfx_rect(ix,iy,1,1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+// Draw a filled rounded-end capsule along angle `ang` from r0 to r1 with half-width `hw`
+function draw_radial_capsule(cx, cy, ang, r0, r1, hw) local(vx, vy, ux, uy, x0, y0, x1, y1, ax, ay, bx, by, cxp, cyp, dxp, dyp) (
+  vx = sin(ang);
+  vy = -cos(ang);
+  ux = cos(ang);
+  uy = sin(ang);
+
+  x0 = cx + vx * r0;
+  y0 = cy + vy * r0;
+  x1 = cx + vx * r1;
+  y1 = cy + vy * r1;
+
+  ax = x0 - ux * hw; ay = y0 - uy * hw;
+  bx = x0 + ux * hw; by = y0 + uy * hw;
+  cxp = x1 + ux * hw; cyp = y1 + uy * hw;
+  dxp = x1 - ux * hw; dyp = y1 - uy * hw;
+
+  gfx_triangle(ax, ay, bx, by, cxp, cyp);
+  gfx_triangle(ax, ay, cxp, cyp, dxp, dyp);
+  gfx_circle(x0, y0, hw, 1, 1);
+  gfx_circle(x1, y1, hw, 1, 1);
+);
+
+// Draw tapered pointer fin polygon with rounded outer tip
+function draw_pointer_fin(cx, cy, ang, r_base, r_mid, r_tip, r_nose, hw_base, hw_mid, hw_tip, cr, cg, cb) local(
+  vx, vy, ux, uy,
+  bx1, by1, bx2, by2,
+  mx1, my1, mx2, my2,
+  tx1, ty1, tx2, ty2,
+  nx1, ny1, nx2, ny2, nx0, ny0
+) (
+  vx = sin(ang);
+  vy = -cos(ang);
+  ux = cos(ang);
+  uy = sin(ang);
+
+  bx1 = cx + vx * r_base - ux * hw_base; by1 = cy + vy * r_base - uy * hw_base;
+  bx2 = cx + vx * r_base + ux * hw_base; by2 = cy + vy * r_base + uy * hw_base;
+
+  mx1 = cx + vx * r_mid - ux * hw_mid; my1 = cy + vy * r_mid - uy * hw_mid;
+  mx2 = cx + vx * r_mid + ux * hw_mid; my2 = cy + vy * r_mid + uy * hw_mid;
+
+  tx1 = cx + vx * r_tip - ux * hw_tip; ty1 = cy + vy * r_tip - uy * hw_tip;
+  tx2 = cx + vx * r_tip + ux * hw_tip; ty2 = cy + vy * r_tip + uy * hw_tip;
+
+  nx1 = cx + vx * (r_tip + (r_nose - r_tip) * 0.65) - ux * (hw_tip * 0.55);
+  ny1 = cy + vy * (r_tip + (r_nose - r_tip) * 0.65) - uy * (hw_tip * 0.55);
+  nx2 = cx + vx * (r_tip + (r_nose - r_tip) * 0.65) + ux * (hw_tip * 0.55);
+  ny2 = cy + vy * (r_tip + (r_nose - r_tip) * 0.65) + uy * (hw_tip * 0.55);
+  nx0 = cx + vx * r_nose;
+  ny0 = cy + vy * r_nose;
+
+  gfx_set(cr, cg, cb, 1);
+  // Lower trapezoid
+  gfx_triangle(bx1, by1, bx2, by2, mx2, my2);
+  gfx_triangle(bx1, by1, mx2, my2, mx1, my1);
+  // Upper trapezoid
+  gfx_triangle(mx1, my1, mx2, my2, tx2, ty2);
+  gfx_triangle(mx1, my1, tx2, ty2, tx1, ty1);
+  // Rounded nose
+  gfx_triangle(tx1, ty1, tx2, ty2, nx2, ny2);
+  gfx_triangle(tx1, ty1, nx2, ny2, nx1, ny1);
+  gfx_triangle(nx1, ny1, nx2, ny2, nx0, ny0);
+);
+
+// Exact Kroma 3 knob baked into supersampled scratch buffer and blitted cleanly onto `slot_id`
+function bake_kroma_knob_to_slot(slot_id, ocx, ocy, r_px, theta, cr, cg, cb, bw) local(
+  ss, buf_id, buf_s, cx, cy, R,
+  cap_r, cap_g, cap_b, max_c,
+  i, a, dx, dy, k, sh_r, sh_a,
+  steps, step_ang, ang0, ang1, w0, w1, r0, r1,
+  light, lcol, R_cap, shade, grad_steps, g_i, gt, gy, gr
+) (
+  ss = max(3, ceil(144.0 / max(1, bw)));
+  buf_s = bw * ss;
+  buf_id = 48;
+
+  gfx_setimgdim(buf_id, 0, 0);
+  gfx_setimgdim(buf_id, buf_s, buf_s);
+  gfx_dest = buf_id;
+  gfx_mode = 0;
+  gfx_set(1, 1, 1, 1);
+  gfx_x = 0; gfx_y = 0;
+  gfx_blit(slot_id, 1, 0, 0, 0, bw, bw, 0, 0, buf_s, buf_s);
+
+  cx = ocx * ss;
+  cy = ocy * ss;
+  R  = r_px * ss * 0.96;
+
+  cap_r = clampf(cr / 255.0, 0, 1);
+  cap_g = clampf(cg / 255.0, 0, 1);
+  cap_b = clampf(cb / 255.0, 0, 1);
+  max_c = max(cap_r, max(cap_g, cap_b));
+
+  // 1. 17 Outer Scale Dots (-135 deg to +135 deg)
+  i = 0;
+  loop(17,
+    a = -2.35619449 + (i / 16.0) * 4.71238898;
+    dx = cx + sin(a) * R * 1.248;
+    dy = cy - cos(a) * R * 1.248;
+    gfx_set(230/255, 232/255, 236/255, 0.14);
+    gfx_circle(dx, dy, R * 0.068, 1, 1);
+    gfx_set(228/255, 231/255, 236/255, 0.96);
+    gfx_circle(dx, dy, R * 0.052, 1, 1);
+    i += 1;
+  );
+
+  // 2. Soft Ambient Drop Shadow beneath knob skirt
+  k = 5;
+  loop(6,
+    sh_r = R * (1.005 + k * 0.018);
+    sh_a = 0.22 - k * 0.032;
+    gfx_set(5/255, 6/255, 8/255, sh_a);
+    gfx_circle(cx, cy + R * (0.025 + k * 0.013), sh_r, 1, 1);
+    k -= 1;
+  );
+
+  // 3. Outer Circular Collar / Skirt
+  gfx_set(15/255, 16/255, 19/255, 1);
+  gfx_circle(cx, cy, R * 1.006, 1, 1);
+
+  gfx_set(62/255, 66/255, 74/255, 1);
+  gfx_circle(cx, cy - R * 0.008, R * 0.990, 1, 1);
+  gfx_set(22/255, 24/255, 27/255, 1);
+  gfx_circle(cx, cy + R * 0.010, R * 0.990, 1, 1);
+
+  gfx_set(38/255, 41/255, 46/255, 1);
+  gfx_circle(cx, cy, R * 0.980, 1, 1);
+
+  // Subtle machined seam & filled gunmetal shelf joined to outer collar
+  gfx_set(27/255, 29/255, 34/255, 1);
+  gfx_circle(cx, cy, R * 0.902, 1, 1);
+  gfx_set(36/255, 39/255, 44/255, 1);
+  gfx_circle(cx, cy, R * 0.894, 1, 1);
+
+  // 4. 12-Lobe Scalloped Grip Ring
+  steps = 144;
+  step_ang = (2.0 * $pi) / steps;
+
+  // 4a. Crisp recessed crease along the wavy scalloped contour
+  i = 0;
+  loop(steps,
+    ang0 = i * step_ang;
+    ang1 = (i + 1) * step_ang;
+    w0 = 0.5 + 0.5 * cos(12.0 * (ang0 - theta));
+    w1 = 0.5 + 0.5 * cos(12.0 * (ang1 - theta));
+    w0 = w0 * w0 * (3.0 - 2.0 * w0);
+    w1 = w1 * w1 * (3.0 - 2.0 * w1);
+    r0 = R * (0.788 + 0.104 * w0);
+    r1 = R * (0.788 + 0.104 * w1);
+    gfx_set(20/255, 22/255, 26/255, 1);
+    gfx_triangle(
+      cx, cy + R * 0.008,
+      cx + sin(ang0) * r0, cy - cos(ang0) * r0 + R * 0.008,
+      cx + sin(ang1) * r1, cy - cos(ang1) * r1 + R * 0.008
+    );
+    i += 1;
+  );
+
+  // 4b. Directional top-lit bevel rim on the scalloped lobes
+  i = 0;
+  loop(steps,
+    ang0 = i * step_ang;
+    ang1 = (i + 1) * step_ang;
+    w0 = 0.5 + 0.5 * cos(12.0 * (ang0 - theta));
+    w1 = 0.5 + 0.5 * cos(12.0 * (ang1 - theta));
+    w0 = w0 * w0 * (3.0 - 2.0 * w0);
+    w1 = w1 * w1 * (3.0 - 2.0 * w1);
+    r0 = R * (0.774 + 0.104 * w0);
+    r1 = R * (0.774 + 0.104 * w1);
+    light = 0.5 + 0.5 * cos((ang0 + ang1) * 0.5);
+    lcol = (38.0 + 26.0 * light) / 255.0;
+    gfx_set(lcol, lcol + 0.008, lcol + 0.018, 1);
+    gfx_triangle(
+      cx, cy,
+      cx + sin(ang0) * r0, cy - cos(ang0) * r0,
+      cx + sin(ang1) * r1, cy - cos(ang1) * r1
+    );
+    i += 1;
+  );
+
+  // 4c. Main matte scalloped grip top surface
+  i = 0;
+  loop(steps,
+    ang0 = i * step_ang;
+    ang1 = (i + 1) * step_ang;
+    w0 = 0.5 + 0.5 * cos(12.0 * (ang0 - theta));
+    w1 = 0.5 + 0.5 * cos(12.0 * (ang1 - theta));
+    w0 = w0 * w0 * (3.0 - 2.0 * w0);
+    w1 = w1 * w1 * (3.0 - 2.0 * w1);
+    r0 = R * (0.758 + 0.102 * w0);
+    r1 = R * (0.758 + 0.102 * w1);
+    light = 0.5 + 0.5 * cos((ang0 + ang1) * 0.5);
+    lcol = (39.0 + 10.0 * light) / 255.0;
+    gfx_set(lcol, lcol + 0.006, lcol + 0.014, 1);
+    gfx_triangle(
+      cx, cy,
+      cx + sin(ang0) * r0, cy - cos(ang0) * r0,
+      cx + sin(ang1) * r1, cy - cos(ang1) * r1
+    );
+    i += 1;
+  );
+
+  // 5. Recessed circular trench & inner collar around the cap
+  gfx_set(21/255, 23/255, 26/255, 1);
+  gfx_circle(cx, cy, R * 0.630, 1, 1);
+
+  gfx_set(58/255, 62/255, 70/255, 1);
+  gfx_circle(cx, cy - R * 0.005, R * 0.592, 1, 1);
+  gfx_set(26/255, 28/255, 32/255, 1);
+  gfx_circle(cx, cy + R * 0.005, R * 0.592, 1, 1);
+  gfx_set(42/255, 45/255, 51/255, 1);
+  gfx_circle(cx, cy, R * 0.586, 1, 1);
+
+  // 6. Protruding Tapered Pointer Fin (layered shadow -> bevel -> body)
+  draw_pointer_fin(cx, cy, theta, R*0.56, R*0.84, R*0.992, R*1.028, R*0.175, R*0.130, R*0.082, 14/255, 15/255, 18/255);
+  shade = 0.5 + 0.5 * cos(theta);
+  lcol = (48.0 + 18.0 * shade) / 255.0;
+  draw_pointer_fin(cx, cy, theta, R*0.57, R*0.84, R*0.985, R*1.016, R*0.160, R*0.118, R*0.072, lcol, lcol + 0.008, lcol + 0.016);
+  draw_pointer_fin(cx, cy, theta, R*0.58, R*0.84, R*0.976, R*1.004, R*0.146, R*0.106, R*0.062, 42/255, 45/255, 51/255);
+
+  // 7. Colored Cap Seat Shadow & Top-Lit Bevel
+  R_cap = R * 0.538;
+  gfx_set(18/255, 20/255, 23/255, 1);
+  gfx_circle(cx, cy, R_cap * 1.055, 1, 1);
+
+  gfx_set(min(1, cap_r * 1.18), min(1, cap_g * 1.18), min(1, cap_b * 1.18), 1);
+  gfx_circle(cx, cy - R * 0.005, R_cap * 1.008, 1, 1);
+  gfx_set(cap_r * 0.78, cap_g * 0.78, cap_b * 0.78, 1);
+  gfx_circle(cx, cy + R * 0.005, R_cap * 1.008, 1, 1);
+
+  gfx_set(cap_r * 0.94, cap_g * 0.94, cap_b * 0.94, 1);
+  gfx_circle(cx, cy, R_cap * 0.985, 1, 1);
+  grad_steps = 8;
+  g_i = 0;
+  loop(grad_steps,
+    gt = g_i / (grad_steps - 1.0);
+    gy = cy - R_cap * 0.22 * (1.0 - gt);
+    gr = R_cap * (0.94 - gt * 0.55);
+    gfx_set(min(1, cap_r * (0.97 + gt * 0.06)), min(1, cap_g * (0.97 + gt * 0.06)), min(1, cap_b * (0.97 + gt * 0.06)), 0.16);
+    gfx_circle(cx, gy, gr, 1, 1);
+    g_i += 1;
+  );
+
+  gfx_set(19/255, 21/255, 24/255, 0.85);
+  gfx_circle(cx, cy, R_cap * 1.015, 0, 1);
+
+  // 8. Dual-Tone Indicator (Inner Dark Slot + Outer Colored Inlay)
+  max_c < 0.28 ? (
+    gfx_set(14/255, 16/255, 19/255, 1);
+    draw_radial_capsule(cx, cy, theta, 0.0, R_cap * 0.96, R * 0.036);
+    gfx_set(20/255, 22/255, 26/255, 1);
+    draw_radial_capsule(cx, cy, theta, 0.0, R_cap * 0.95, R * 0.031);
+    gfx_set(152/255, 156/255, 164/255, 1);
+  ) : (
+    gfx_set(26/255, 29/255, 33/255, 1);
+    draw_radial_capsule(cx, cy, theta, 0.0, R_cap * 0.96, R * 0.036);
+    gfx_set(35/255, 38/255, 43/255, 1);
+    draw_radial_capsule(cx, cy, theta, 0.0, R_cap * 0.95, R * 0.031);
+    gfx_set(min(1, cap_r * 1.05), min(1, cap_g * 1.05), min(1, cap_b * 1.05), 1);
+  );
+  draw_radial_capsule(cx, cy, theta, R * 0.618, R * 0.965, R * 0.033);
+
+  // Downsample supersampled knob cleanly into `slot_id`
+  gfx_dest = slot_id;
+  gfx_mode = 0;
+  gfx_set(1, 1, 1, 1);
+  gfx_x = 0; gfx_y = 0;
+  gfx_blit(buf_id, 1, 0, 0, 0, buf_s, buf_s, 0, 0, bw, bw);
+);
+
+function draw_radial_dots_only(x,y,r,lr,lg,lb) local(i,ang,px,py) (
+  i = 0; while(i <= 10) (
+    ang = 3.92699 - 4.71239*(i/10);
+    px = x + cos(ang)*(r + 3.8); py = y - sin(ang)*(r + 3.8);
+    (i==0 || i==5 || i==10) ? (
+      cola(lr,lg,lb,0.90); u_circle(px,py,1.4,1,1);
+    ) : (
+      cola(lr,lg,lb,0.48); u_circle(px,py,0.95,1,1);
+    );
+    i += 1;
+  );
+);
+
+function build_knob_bg_cache() local(i) (
+  gfx_setimgdim(0, gfx_w, gfx_h);
+  gfx_dest = 0; gfx_mode = 0; gfx_a = 1;
+  col(11,13,16); gfx_rect(0,0,gfx_w,gfx_h,1);
+
+  brushed_bay_skin(8,50,184,492,"INPUT/ROUTING", 19,23,28, 30,36,42, 88,83,68, 198,205,212);
+  box(16,112,168,136, 15,18,22);
+  frame(16,112,168,136, 62,60,52);
+
+  load_pre_skin(pre_model);
+  sprintf(#col2_hdr,"PRE - %s",#sk_name);
+  brushed_bay_skin(198,50,166,492,#col2_hdr, sk_br,sk_bg,sk_bb, sk_hr,sk_hg,sk_hb, sk_fr,sk_fg,sk_fb, sk_tr,sk_tg,sk_tb);
+  pre_model < 4 ? (
+    draw_radial_dots_only(248,125,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(248,200,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(248,275,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(248,350,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(248,424,13, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  );
+
+  load_eq_skin(eq_model);
+  sprintf(#col3_hdr,"EQ - %s",#sk_name);
+  brushed_bay_skin(370,50,278,492,#col3_hdr, sk_br,sk_bg,sk_bb, sk_hr,sk_hg,sk_hb, sk_fr,sk_fg,sk_fb, sk_tr,sk_tg,sk_tb);
+  box(378,224,262,74, sk_rr,sk_rg,sk_rb);
+  box(378,300,262,74, sk_rr,sk_rg,sk_rb);
+  box(378,376,262,74, sk_rr,sk_rg,sk_rb);
+  box(378,452,262,78, sk_rr,sk_rg,sk_rb);
+  eq_model < 6 ? (
+    draw_radial_dots_only(438,254,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(496,254,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(438,330,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(496,330,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(554,330,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(438,406,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(496,406,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(554,406,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(438,482,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(496,482,17, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  );
+
+  load_dyn_skin(dyn_model);
+  sprintf(#col4_hdr,"DYN - %s",#sk_name);
+  brushed_bay_skin(654,50,236,492,#col4_hdr, sk_br,sk_bg,sk_bb, sk_hr,sk_hg,sk_hb, sk_fr,sk_fg,sk_fb, sk_tr,sk_tg,sk_tb);
+  draw_radial_dots_only(700,248,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(766,248,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(700,322,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(766,322,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(700,396,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(766,396,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(700,470,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  draw_radial_dots_only(766,470,16, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+
+  load_pre_skin(pre_model);
+  sprintf(#col5_hdr,"CONSOLE - %s",#sk_name);
+  brushed_bay_skin(896,50,168,492,#col5_hdr, sk_br,sk_bg,sk_bb, sk_hr,sk_hg,sk_hb, sk_fr,sk_fg,sk_fb, sk_tr,sk_tg,sk_tb);
+  pre_model < 4 ? (
+    draw_radial_dots_only(980,196,21, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(980,288,21, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(980,380,21, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(940,470,15, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+    draw_radial_dots_only(1020,470,15, sk_lbl_r,sk_lbl_g,sk_lbl_b);
+  );
+
+  gfx_dest = -1;
+  i = 0; loop(36, KCACHE_ANG[i] = -9999; KCACHE_SIG[i] = -1; i += 1; );
+);
+
+function hw_knob_c(k_idx,x,y,r,id,sidx,val,lo,hi,st,defv,shape,cr,cg,cb,pr,pg,pb,lr,lg,lb,label,showval)
+  local(hit,nv,fr,ang_sdf,sens,px,py,r_px,pad,bx,by,bw,slot,sig) (
   hit = mx>=x-r-5 && mx<=x+r+5 && my>=y-r-5 && my<=y+r+5;
   (ui_click && hit && ui_active==0 && !renaming) ? ( ui_active=id; ui_start_y=my; ui_start_val=val; );
   ui_active==id ? (
@@ -737,68 +1646,36 @@ function hw_knob_c(x,y,r,id,sidx,val,lo,hi,st,defv,shape,cr,cg,cb,pr,pg,pb,lr,lg
   );
   (ui_rclick && hit && ui_active==0) ? ( nv = set_slider(sidx,defv,lo,hi,st); );
 
-  i = 0; while(i<=10) (
-    ang = 3.92699 - 4.71239*(i/10);
-    px = x+cos(ang)*(r+3.8); py = y-sin(ang)*(r+3.8);
-    (i==0 || i==5 || i==10) ? (
-      cola(lr,lg,lb,0.90);
-      u_circle(px,py,1.4,1,1);
-    ) : (
-      cola(lr,lg,lb,0.48);
-      u_circle(px,py,0.95,1,1);
-    );
-    i += 1;
-  );
-
   fr = clampf((nv-lo)/(hi-lo),0,1);
-  ang = 3.92699 - 4.71239*fr;
+  ang_sdf = -2.3561945 + 4.712389*fr;
+  px = ui_ox + x*ui_sc;
+  py = ui_oy + y*ui_sc;
+  r_px = (shape == 2) ? (r*ui_sc*1.14) : (r*ui_sc);
+  pad = ceil(max(r*ui_sc*1.38, (r+5.5)*ui_sc)) + 2;
+  bx = floor(px + 0.5) - pad;
+  by = floor(py + 0.5) - pad;
+  bw = max(2, pad*2);
+  slot = 10 + k_idx;
+  sig = shape*16777216 + floor(cr)*65536 + floor(cg)*256 + floor(cb);
 
-  cola(0,0,0,0.62); u_circle(x+2,y+3,r,1,1);
-
-  shape==1 ? (
-    col(28,32,38); u_circle(x,y,r,1,1);
-    i = 0; while(i<6) (
-      fl_a = ang + i*1.047197;
-      fx = x+cos(fl_a)*(r-1.5); fy = y-sin(fl_a)*(r-1.5);
-      col(46,52,60); u_circle(fx,fy,2.2,1,1);
-      i += 1;
-    );
-    col(cr*0.78,cg*0.78,cb*0.78); u_circle(x,y,r-2,1,1);
-    col(min(255,cr*1.15),min(255,cg*1.15),min(255,cb*1.15)); u_circle(x,y-0.8,r-3,1,1);
-    col(cr,cg,cb); u_circle(x,y,r-3.5,1,1);
-    col(176,184,192); u_circle(x,y,r*0.44,1,1);
-    col(210,216,222); u_circle(x,y-0.5,r*0.36,1,1);
-    draw_knob_ptr(x,y,ang, r*0.18, r-2.0, pr,pg,pb);
-  ) : shape==2 ? (
-    i = 0; while(i<8) (
-      fl_a = ang + i*0.785398;
-      fx = x+cos(fl_a)*(r-2.5); fy = y-sin(fl_a)*(r-2.5);
-      col(20,23,28); u_circle(fx,fy,3.1,1,1);
-      i += 1;
-    );
-    col(216,220,224); u_circle(x,y,r-3,1,1);
-    col(cr*0.75,cg*0.75,cb*0.75); u_circle(x,y,r-5,1,1);
-    col(cr,cg,cb); u_circle(x,y-0.6,r-5.8,1,1);
-    draw_knob_ptr(x,y,ang, r*0.20, r-2.5, pr,pg,pb);
-  ) : shape==3 ? (
-    col(26,26,28); u_circle(x,y,r,1,1);
-    col(cr*0.72,cg*0.72,cb*0.72); u_circle(x,y,r-2,1,1);
-    col(min(255,cr*1.18),min(255,cg*1.18),min(255,cb*1.18)); u_circle(x,y-1,r-3,1,1);
-    col(cr,cg,cb); u_circle(x,y,r-3.6,1,1);
-    col(194,190,180); u_circle(x,y,r*0.48,1,1);
-    col(154,150,142); u_circle(x,y,r*0.42,0,1);
-    draw_knob_ptr(x,y,ang, r*0.25, r-2.5, pr,pg,pb);
-  ) : (
-    col(cr*0.65,cg*0.65,cb*0.65); u_circle(x,y,r,1,1);
-    col(min(255,cr*1.25),min(255,cg*1.25),min(255,cb*1.25)); u_circle(x,y-1,r-2,1,1);
-    col(cr,cg,cb); u_circle(x,y,r-3,1,1);
-    shape==0 ? (
-      cola(255,255,255,0.12); u_circle(x,y,r*0.72,0,1);
-    ) : (
-      cola(0,0,0,0.35); u_circle(x,y,r*0.65,0,1);
-    );
-    draw_knob_ptr(x,y,ang, r*0.24, r-2.8, pr,pg,pb);
+  (KCACHE_ANG[k_idx] != ang_sdf || KCACHE_SIG[k_idx] != sig) ? (
+    gfx_setimgdim(slot, bw, bw);
+    gfx_dest = slot; gfx_a = 1.0; gfx_mode = 0;
+    gfx_x = 0; gfx_y = 0;
+    gfx_blit(0, 1, 0, bx, by, bw, bw, 0, 0, bw, bw);
+    shape == 0 ? shade_ssl_knob(px-bx, py-by, r_px, ang_sdf, cr,cg,cb, pr,pg,pb, bw) :
+    shape == 1 ? shade_fluted_knob(px-bx, py-by, r_px, ang_sdf, cr,cg,cb, pr,pg,pb, bw) :
+    shape == 5 ? shade_marconi_knob(px-bx, py-by, r_px, ang_sdf, cr,cg,cb, pr,pg,pb, bw) :
+    shape == 2 ? shade_api_knob(px-bx, py-by, r_px, ang_sdf, cr,cg,cb, bw) :
+    shape == 3 ? bake_kroma_knob_to_slot(slot, px-bx, py-by, r_px, ang_sdf, cr,cg,cb, bw) :
+                 shade_vintage_console_knob(px-bx, py-by, r_px, ang_sdf, shape, cr,cg,cb, pr,pg,pb, bw);
+    KCACHE_ANG[k_idx] = ang_sdf;
+    KCACHE_SIG[k_idx] = sig;
   );
+
+  gfx_dest = -1; gfx_a = 1.0; gfx_mode = 0;
+  gfx_x = bx; gfx_y = by;
+  gfx_blit(slot, 1, 0, 0, 0, bw, bw, bx, by, bw, bw);
 
   showval ? (
     st>=1 ? sprintf(#kv,"%.0f",nv) : st>=0.1 ? sprintf(#kv,"%.1f",nv) : sprintf(#kv,"%.2f",nv);
@@ -1110,6 +1987,8 @@ LF_LO = 800; LF_HI = 808; LM_LO = 816; LM_HI = 824;
 HM_LO = 832; HM_HI = 840; HF_LO = 848; HF_HI = 856;
 TILT = 864; DRV = 872; ATKM = 880; RELM = 888; RATM = 896;
 FAD_VIS = 950; FAD_VIS[0] = -1; FAD_VIS[1] = -1;
+KPAL = 1100; KCACHE_ANG = 1200; KCACHE_SIG = 1300;
+k_win_w = -1; k_win_h = -1; k_pre_m = -1; k_eq_m = -1; k_dyn_m = -1;
 
 LF_LO[0]=30;  LF_LO[1]=30;  LF_LO[2]=30;  LF_LO[3]=35;  LF_LO[4]=50;  LF_LO[5]=30;  LF_LO[6]=50;  LF_LO[7]=60;
 LF_HI[0]=450; LF_HI[1]=450; LF_HI[2]=450; LF_HI[3]=220; LF_HI[4]=400; LF_HI[5]=400; LF_HI[6]=150; LF_HI[7]=400;
@@ -1252,6 +2131,12 @@ ui_oy = (gfx_h - 550 * ui_sc) * 0.5;
 mx = (mouse_x - ui_ox) / ui_sc;
 my = (mouse_y - ui_oy) / ui_sc;
 
+(gfx_w > 0 && gfx_h > 0 && (gfx_w != k_win_w || gfx_h != k_win_h || pre_model != k_pre_m || eq_model != k_eq_m || dyn_model != k_dyn_m)) ? (
+  k_win_w = gfx_w; k_win_h = gfx_h;
+  k_pre_m = pre_model; k_eq_m = eq_model; k_dyn_m = dyn_model;
+  build_knob_bg_cache();
+);
+
 wh = mouse_wheel; mouse_wheel = 0;
 ui_click = (mouse_cap&1) && !ui_prev;
 ui_prev = mouse_cap&1;
@@ -1365,12 +2250,12 @@ hw_btn(145,82,39,22, 6,  slider6,  "CLIP", 0);
 box(16,112,168,136, 15,18,22);
 frame(16,112,168,136, 62,60,52);
 txtc(100,118,9,"PRE FILTERS", 162,168,176);
-hw_knob_c(56,156,18, 310, 31, slider31, 0,300,1, 0, 4, 156,128,74, 30,24,14, 148,154,164, "HPF Hz", 1);
-hw_knob_c(144,156,18, 320, 32, slider32, 0,20000,10, 20000, 4, 156,128,74, 30,24,14, 148,154,164, "LPF Hz", 1);
+hw_knob_c(0, 56,156,18, 310, 31, slider31, 0,300,1, 0, 3, 156,128,74, 30,24,14, 148,154,164, "HPF Hz", 1);
+hw_knob_c(1, 144,156,18, 320, 32, slider32, 0,20000,10, 20000, 3, 156,128,74, 30,24,14, 148,154,164, "LPF Hz", 1);
 hw_btn(24,216,72,22, 16, slider16, "PHASE", 0);
 hw_btn(104,216,72,22, 15, slider15, "PAD -20", 1);
 
-hw_knob_c(100,286,24, 20, 2, slider2, -24,24,0.1, 0, 4, 48,54,62, 228,198,138, 152,158,168, "INPUT dB", 1);
+hw_knob_c(2, 100,286,24, 20, 2, slider2, -24,24,0.1, 0, 3, 48,54,62, 228,198,138, 152,158,168, "INPUT dB", 1);
 
 recessed_well(16,348,168,186);
 txtc(100,355,8,"SIGNAL ROUTING", 148,162,172);
@@ -1446,11 +2331,11 @@ pre_model==1 ? (
   k4r=156; k4g=128; k4b=74;  p4r=30;  p4g=24;  p4b=14;
 );
 
-hw_knob_c(248,125,16, 110, 11, slider11, -12,36,0.1, 0,   sk_shp, k1r,k1g,k1b, p1r,p1g,p1b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "PRE GAIN", 1);
-hw_knob_c(248,200,16, 140, 14, slider14, 0,300,1,    0,   sk_shp, k2r,k2g,k2b, p2r,p2g,p2b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "PRE HPF",  1);
-hw_knob_c(248,275,16, 470, 47, slider47, 0,100,1,    0,   sk_shp, k3r,k3g,k3b, p3r,p3g,p3b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "DE-ESS %", 1);
-hw_knob_c(248,350,16, 450, 45, slider45, -20,20,0.1, 0,   sk_shp, k4r,k4g,k4b, p4r,p4g,p4b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "LIM THR",  1);
-hw_knob_c(248,424,13, 460, 46, slider46, 0.05,2,0.01,0.2, sk_shp, k4r,k4g,k4b, p4r,p4g,p4b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "LIM REL",  1);
+hw_knob_c(3, 248,125,16, 110, 11, slider11, -12,36,0.1, 0,   sk_shp==1?5:sk_shp, k1r,k1g,k1b, p1r,p1g,p1b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "PRE GAIN", 1);
+hw_knob_c(4, 248,200,16, 140, 14, slider14, 0,300,1,    0,   sk_shp==1?5:sk_shp, k2r,k2g,k2b, p2r,p2g,p2b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "PRE HPF",  1);
+hw_knob_c(5, 248,275,16, 470, 47, slider47, 0,100,1,    0,   sk_shp,             k3r,k3g,k3b, p3r,p3g,p3b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "DE-ESS %", 1);
+hw_knob_c(6, 248,350,16, 450, 45, slider45, -20,20,0.1, 0,   sk_shp,             k4r,k4g,k4b, p4r,p4g,p4b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "LIM THR",  1);
+hw_knob_c(7, 248,424,13, 460, 46, slider46, 0.05,2,0.01,0.2, sk_shp==1?5:sk_shp, k4r,k4g,k4b, p4r,p4g,p4b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "LIM REL",  1);
 
 txtc(330,104,8,"LIM GR", sk_lbl_r,sk_lbl_g,sk_lbl_b);
 seg_grmeter_c(320,116,20,356, dyn_lim_on ? comp_gr : 0, 218,158,64);
@@ -1541,36 +2426,60 @@ disp_hm = HM_LO[eq_m]*(HM_HI[eq_m]/HM_LO[eq_m])^hmf_pos;
 disp_hf = HF_LO[eq_m]*(HF_HI[eq_m]/HF_LO[eq_m])^hf_pos;
 
 eq_model==0 ? (
-  eh_r=36;  eh_g=39;  eh_b=44;  em1_r=44; em1_g=92; em1_b=148; em2_r=44; em2_g=126; em2_b=82; el_r=36; el_g=39; el_b=44;
-  ef_r=44;  ef_g=48;  ef_b=54;  eq_r=162; eq_g=168; eq_b=176;  ep_r=238; ep_g=240; ep_b=244; eq_pr=28; eq_pg=30; eq_pb=34;
+  eh_r=186;  eh_g=46;  eh_b=48;  ehf_r=186; ehf_g=46;  ehf_b=48;
+  em1_r=44;  em1_g=126; em1_b=72; em1f_r=44; em1f_g=126; em1f_b=72; em1q_r=44; em1q_g=126; em1q_b=72;
+  em2_r=34;  em2_g=114; em2_b=182; em2f_r=34; em2f_g=114; em2f_b=182; em2q_r=34; em2q_g=114; em2q_b=182;
+  el_r=34;   el_g=36;  el_b=40;  elf_r=34;  elf_g=36;  elf_b=40;
+  ep_r=242;  ep_g=244; ep_b=246; em1q_pr=242; em1q_pg=244; em1q_pb=246; em2q_pr=242; em2q_pg=244; em2q_pb=246;
 ) : eq_model==1 ? (
-  eh_r=178; eh_g=68;  eh_b=118; em1_r=154; em1_g=48; em1_b=54; em2_r=44; em2_g=128; em2_b=86; el_r=178; el_g=68; el_b=118;
-  ef_r=44;  ef_g=48;  ef_b=54;  eq_r=168; eq_g=172; eq_b=180;  ep_r=244; ep_g=236; ep_b=242; eq_pr=28; eq_pg=30; eq_pb=34;
+  eh_r=186;  eh_g=46;  eh_b=48;  ehf_r=186; ehf_g=46;  ehf_b=48;
+  em1_r=44;  em1_g=126; em1_b=72; em1f_r=44; em1f_g=126; em1f_b=72; em1q_r=44; em1q_g=126; em1q_b=72;
+  em2_r=34;  em2_g=114; em2_b=182; em2f_r=34; em2f_g=114; em2f_b=182; em2q_r=34; em2q_g=114; em2q_b=182;
+  el_r=202;  el_g=76;  el_b=134; elf_r=202; elf_g=76;  elf_b=134;
+  ep_r=244;  ep_g=238; ep_b=242; em1q_pr=244; em1q_pg=238; em1q_pb=242; em2q_pr=244; em2q_pg=238; em2q_pb=242;
 ) : eq_model==2 ? (
-  eh_r=112; eh_g=72;  eh_b=46;  em1_r=126; em1_g=82; em1_b=52; em2_r=112; em2_g=72; em2_b=46; el_r=112; el_g=72; el_b=46;
-  ef_r=42;  ef_g=44;  ef_b=48;  eq_r=162; eq_g=160; eq_b=154;  ep_r=242; ep_g=232; ep_b=218; eq_pr=28; eq_pg=30; eq_pb=34;
+  eh_r=186;  eh_g=46;  eh_b=48;  ehf_r=186; ehf_g=46;  ehf_b=48;
+  em1_r=44;  em1_g=126; em1_b=72; em1f_r=44; em1f_g=126; em1f_b=72; em1q_r=44; em1q_g=126; em1q_b=72;
+  em2_r=34;  em2_g=114; em2_b=182; em2f_r=34; em2f_g=114; em2f_b=182; em2q_r=34; em2q_g=114; em2q_b=182;
+  el_r=132;  el_g=78;  el_b=44;  elf_r=132; elf_g=78;  elf_b=44;
+  ep_r=242;  ep_g=234; ep_b=222; em1q_pr=242; em1q_pg=234; em1q_pb=222; em2q_pr=242; em2q_pg=234; em2q_pb=222;
 ) : eq_model==3 ? (
   eh_r=142; eh_g=44;  eh_b=48;  em1_r=142; em1_g=44; em1_b=48; em2_r=142; em2_g=44; em2_b=48; el_r=142; el_g=44; el_b=48;
   ef_r=66;  ef_g=94;  ef_b=122; eq_r=142; eq_g=154; eq_b=168;  ep_r=246; ep_g=240; ep_b=226; eq_pr=28; eq_pg=32; eq_pb=38;
+  ehf_r=ef_r; ehf_g=ef_g; ehf_b=ef_b; em1f_r=ef_r; em1f_g=ef_g; em1f_b=ef_b; em2f_r=ef_r; em2f_g=ef_g; em2f_b=ef_b; elf_r=ef_r; elf_g=ef_g; elf_b=ef_b;
+  em1q_r=eq_r; em1q_g=eq_g; em1q_b=eq_b; em2q_r=eq_r; em2q_g=eq_g; em2q_b=eq_b;
+  em1q_pr=eq_pr; em1q_pg=eq_pg; em1q_pb=eq_pb; em2q_pr=eq_pr; em2q_pg=eq_pg; em2q_pb=eq_pb;
 ) : eq_model==4 ? (
   eh_r=30;  eh_g=76;  eh_b=140; em1_r=30; em1_g=76; em1_b=140; em2_r=154; em2_g=46; em2_b=48; el_r=30; el_g=76; el_b=140;
   ef_r=30;  ef_g=34;  ef_b=40;  eq_r=182; eq_g=186; eq_b=192;  ep_r=245; ep_g=245; ep_b=245; eq_pr=24; eq_pg=26; eq_pb=30;
+  ehf_r=ef_r; ehf_g=ef_g; ehf_b=ef_b; em1f_r=ef_r; em1f_g=ef_g; em1f_b=ef_b; em2f_r=ef_r; em2f_g=ef_g; em2f_b=ef_b; elf_r=ef_r; elf_g=ef_g; elf_b=ef_b;
+  em1q_r=eq_r; em1q_g=eq_g; em1q_b=eq_b; em2q_r=eq_r; em2q_g=eq_g; em2q_b=eq_b;
+  em1q_pr=eq_pr; em1q_pg=eq_pg; em1q_pb=eq_pb; em2q_pr=eq_pr; em2q_pg=eq_pg; em2q_pb=eq_pb;
 ) : eq_model==5 ? (
   eh_r=32;  eh_g=126; eh_b=116; em1_r=30; em1_g=82; em1_b=138; em2_r=178; em2_g=128; em2_b=46; el_r=154; el_g=48; el_b=52;
   ef_r=30;  ef_g=34;  ef_b=40;  eq_r=182; eq_g=186; eq_b=192;  ep_r=245; ep_g=245; ep_b=245; eq_pr=24; eq_pg=26; eq_pb=30;
+  ehf_r=ef_r; ehf_g=ef_g; ehf_b=ef_b; em1f_r=ef_r; em1f_g=ef_g; em1f_b=ef_b; em2f_r=ef_r; em2f_g=ef_g; em2f_b=ef_b; elf_r=ef_r; elf_g=ef_g; elf_b=ef_b;
+  em1q_r=eq_r; em1q_g=eq_g; em1q_b=eq_b; em2q_r=eq_r; em2q_g=eq_g; em2q_b=eq_b;
+  em1q_pr=eq_pr; em1q_pg=eq_pg; em1q_pb=eq_pb; em2q_pr=eq_pr; em2q_pg=eq_pg; em2q_pb=eq_pb;
 ) : eq_model==6 ? (
   eh_r=172; eh_g=86;  eh_b=38;  em1_r=172; em1_g=86; em1_b=38; em2_r=172; em2_g=86; em2_b=38; el_r=172; el_g=86; el_b=38;
   ef_r=74;  ef_g=80;  ef_b=62;  eq_r=168; eq_g=158; eq_b=136;  ep_r=246; ep_g=236; ep_b=210; eq_pr=30; eq_pg=26; eq_pb=18;
+  ehf_r=ef_r; ehf_g=ef_g; ehf_b=ef_b; em1f_r=ef_r; em1f_g=ef_g; em1f_b=ef_b; em2f_r=ef_r; em2f_g=ef_g; em2f_b=ef_b; elf_r=ef_r; elf_g=ef_g; elf_b=ef_b;
+  em1q_r=eq_r; em1q_g=eq_g; em1q_b=eq_b; em2q_r=eq_r; em2q_g=eq_g; em2q_b=eq_b;
+  em1q_pr=eq_pr; em1q_pg=eq_pg; em1q_pb=eq_pb; em2q_pr=eq_pr; em2q_pg=eq_pg; em2q_pb=eq_pb;
 ) : (
   eh_r=156; eh_g=38;  eh_b=42;  em1_r=156; em1_g=38; em1_b=42; em2_r=156; em2_g=38; em2_b=42; el_r=156; el_g=38; el_b=42;
   ef_r=44;  ef_g=44;  ef_b=46;  eq_r=162; eq_g=160; eq_b=154;  ep_r=246; ep_g=240; ep_b=226; eq_pr=28; eq_pg=28; eq_pb=30;
+  ehf_r=ef_r; ehf_g=ef_g; ehf_b=ef_b; em1f_r=ef_r; em1f_g=ef_g; em1f_b=ef_b; em2f_r=ef_r; em2f_g=ef_g; em2f_b=ef_b; elf_r=ef_r; elf_g=ef_g; elf_b=ef_b;
+  em1q_r=eq_r; em1q_g=eq_g; em1q_b=eq_b; em2q_r=eq_r; em2q_g=eq_g; em2q_b=eq_b;
+  em1q_pr=eq_pr; em1q_pg=eq_pg; em1q_pb=eq_pb; em2q_pr=eq_pr; em2q_pg=eq_pg; em2q_pb=eq_pb;
 );
 
 box(378,224,262,74, sk_rr,sk_rg,sk_rb);
 box(378,298,262,2, 10,12,15);
 txt(386,254,9,"HIGH", sk_lbl_r,sk_lbl_g,sk_lbl_b);
-hw_knob_c(438,254,17, 280, 28, slider28, -18,18,0.1, 0,    sk_shp, eh_r,eh_g,eh_b, ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
-hw_knob_c(496,254,17, 290, 29, slider29, 0,1,0.0001, 0.5,  sk_shp, ef_r,ef_g,ef_b, ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
+hw_knob_c(8, 438,254,17, 280, 28, slider28, -18,18,0.1, 0,    sk_shp,             eh_r,eh_g,eh_b,    ep_r,ep_g,ep_b,       sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
+hw_knob_c(9, 496,254,17, 290, 29, slider29, 0,1,0.0001, 0.5,  sk_shp==1?5:sk_shp, ehf_r,ehf_g,ehf_b, ep_r,ep_g,ep_b,       sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
 hw_btn(536,242,36,24, 30, slider30, slider30?"BELL":"SHLF", 2);
 txtc(554,276,8,"TYPE", sk_lbl_r,sk_lbl_g,sk_lbl_b);
 sprintf(#eqv,"%+.1fdB",hf_gain); txtc(610,244,9,#eqv, 224,232,238);
@@ -1579,25 +2488,25 @@ txtc(610,260,8,fmt_hz(disp_hf), sk_cr,sk_cg,sk_cb);
 box(378,300,262,74, sk_rr,sk_rg,sk_rb);
 box(378,374,262,2, 10,12,15);
 txt(384,330,8,"HI-MID", sk_lbl_r,sk_lbl_g,sk_lbl_b);
-hw_knob_c(438,330,17, 250, 25, slider25, -18,18,0.1, 0,    sk_shp, em1_r,em1_g,em1_b, ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
-hw_knob_c(496,330,17, 260, 26, slider26, 0,1,0.0001, 0.5,  sk_shp, ef_r,ef_g,ef_b,    ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
-hw_knob_c(554,330,17, 270, 27, slider27, 0.1,3.5,0.01, 1,  sk_shp, eq_r,eq_g,eq_b,    eq_pr,eq_pg,eq_pb, sk_lbl_r,sk_lbl_g,sk_lbl_b, "Q", 0);
+hw_knob_c(10, 438,330,17, 250, 25, slider25, -18,18,0.1, 0,    sk_shp,             em1_r,em1_g,em1_b,   ep_r,ep_g,ep_b,       sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
+hw_knob_c(11, 496,330,17, 260, 26, slider26, 0,1,0.0001, 0.5,  sk_shp==1?5:sk_shp, em1f_r,em1f_g,em1f_b, ep_r,ep_g,ep_b,     sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
+hw_knob_c(12, 554,330,17, 270, 27, slider27, 0.1,3.5,0.01, 1,  sk_shp,             em1q_r,em1q_g,em1q_b, em1q_pr,em1q_pg,em1q_pb, sk_lbl_r,sk_lbl_g,sk_lbl_b, "Q", 0);
 sprintf(#eqv,"%+.1fdB",hmf_gain); txtc(610,320,9,#eqv, 224,232,238);
 txtc(610,336,8,fmt_hz(disp_hm), sk_cr,sk_cg,sk_cb);
 
 box(378,376,262,74, sk_rr,sk_rg,sk_rb);
 box(378,450,262,2, 10,12,15);
 txt(384,406,8,"LO-MID", sk_lbl_r,sk_lbl_g,sk_lbl_b);
-hw_knob_c(438,406,17, 220, 22, slider22, -18,18,0.1, 0,    sk_shp, em2_r,em2_g,em2_b, ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
-hw_knob_c(496,406,17, 230, 23, slider23, 0,1,0.0001, 0.5,  sk_shp, ef_r,ef_g,ef_b,    ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
-hw_knob_c(554,406,17, 240, 24, slider24, 0.1,3.5,0.01, 1,  sk_shp, eq_r,eq_g,eq_b,    eq_pr,eq_pg,eq_pb, sk_lbl_r,sk_lbl_g,sk_lbl_b, "Q", 0);
+hw_knob_c(13, 438,406,17, 220, 22, slider22, -18,18,0.1, 0,    sk_shp,             em2_r,em2_g,em2_b,   ep_r,ep_g,ep_b,       sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
+hw_knob_c(14, 496,406,17, 230, 23, slider23, 0,1,0.0001, 0.5,  sk_shp==1?5:sk_shp, em2f_r,em2f_g,em2f_b, ep_r,ep_g,ep_b,     sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
+hw_knob_c(15, 554,406,17, 240, 24, slider24, 0.1,3.5,0.01, 1,  sk_shp,             em2q_r,em2q_g,em2q_b, em2q_pr,em2q_pg,em2q_pb, sk_lbl_r,sk_lbl_g,sk_lbl_b, "Q", 0);
 sprintf(#eqv,"%+.1fdB",lmf_gain); txtc(610,396,9,#eqv, 224,232,238);
 txtc(610,412,8,fmt_hz(disp_lm), sk_cr,sk_cg,sk_cb);
 
 box(378,452,262,78, sk_rr,sk_rg,sk_rb);
 txt(386,482,9,"LOW", sk_lbl_r,sk_lbl_g,sk_lbl_b);
-hw_knob_c(438,482,17, 190, 19, slider19, -18,18,0.1, 0,    sk_shp, el_r,el_g,el_b, ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
-hw_knob_c(496,482,17, 200, 20, slider20, 0,1,0.0001, 0.5,  sk_shp, ef_r,ef_g,ef_b, ep_r,ep_g,ep_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
+hw_knob_c(16, 438,482,17, 190, 19, slider19, -18,18,0.1, 0,    sk_shp,             el_r,el_g,el_b,    ep_r,ep_g,ep_b,       sk_lbl_r,sk_lbl_g,sk_lbl_b, "GAIN", 0);
+hw_knob_c(17, 496,482,17, 200, 20, slider20, 0,1,0.0001, 0.5,  sk_shp==1?5:sk_shp, elf_r,elf_g,elf_b, ep_r,ep_g,ep_b,       sk_lbl_r,sk_lbl_g,sk_lbl_b, "FREQ", 0);
 hw_btn(536,470,36,24, 21, slider21, slider21?"BELL":"SHLF", 2);
 txtc(554,504,8,"TYPE", sk_lbl_r,sk_lbl_g,sk_lbl_b);
 sprintf(#eqv,"%+.1fdB",lf_gain); txtc(610,472,9,#eqv, 224,232,238);
@@ -1671,14 +2580,14 @@ dyn_model==0 ? (
   d_sc_r=30;  d_sc_g=76;  d_sc_b=140; d_ptr_r=245; d_ptr_g=245; d_ptr_b=245;
 );
 
-hw_knob_c(700,248,16, 350, 35, slider35, -40,10,0.1, 0,    sk_shp, d_th_r,d_th_g,d_th_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "THRESH",  1);
-hw_knob_c(766,248,16, 360, 36, slider36, 1,20,0.1,   4,    sk_shp, d_ra_r,d_ra_g,d_ra_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "RATIO",   1);
-hw_knob_c(700,322,16, 370, 37, slider37, 0.01,100,0.01,5,  sk_shp, d_at_r,d_at_g,d_at_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "ATTACK",  1);
-hw_knob_c(766,322,16, 380, 38, slider38, 0.05,4,0.01,0.3,  sk_shp, d_re_r,d_re_g,d_re_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "RELEASE", 1);
-hw_knob_c(700,396,16, 400, 40, slider40, 0,12,0.1,   6,    sk_shp, d_kn_r,d_kn_g,d_kn_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "KNEE",    1);
-hw_knob_c(766,396,16, 390, 39, slider39, 0,30,0.1,   0,    sk_shp, d_mk_r,d_mk_g,d_mk_b, 28,30,34,                sk_lbl_r,sk_lbl_g,sk_lbl_b, "MAKEUP",  1);
-hw_knob_c(700,470,16, 410, 41, slider41, 20,500,1,   80,   sk_shp, d_sc_r,d_sc_g,d_sc_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "SC HPF",  1);
-hw_knob_c(766,470,16, 420, 42, slider42, 0,100,1,    100,  sk_shp, d_sc_r,d_sc_g,d_sc_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "DYN MIX", 1);
+hw_knob_c(18, 700,248,16, 350, 35, slider35, -40,10,0.1, 0,    sk_shp,             d_th_r,d_th_g,d_th_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "THRESH",  1);
+hw_knob_c(19, 766,248,16, 360, 36, slider36, 1,20,0.1,   4,    sk_shp==1?5:sk_shp, d_ra_r,d_ra_g,d_ra_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "RATIO",   1);
+hw_knob_c(20, 700,322,16, 370, 37, slider37, 0.01,100,0.01,5,  sk_shp,             d_at_r,d_at_g,d_at_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "ATTACK",  1);
+hw_knob_c(21, 766,322,16, 380, 38, slider38, 0.05,4,0.01,0.3,  sk_shp==1?5:sk_shp, d_re_r,d_re_g,d_re_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "RELEASE", 1);
+hw_knob_c(22, 700,396,16, 400, 40, slider40, 0,12,0.1,   6,    sk_shp==1?5:sk_shp, d_kn_r,d_kn_g,d_kn_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "KNEE",    1);
+hw_knob_c(23, 766,396,16, 390, 39, slider39, 0,30,0.1,   0,    sk_shp,             d_mk_r,d_mk_g,d_mk_b, 28,30,34,                sk_lbl_r,sk_lbl_g,sk_lbl_b, "MAKEUP",  1);
+hw_knob_c(24, 700,470,16, 410, 41, slider41, 20,500,1,   80,   sk_shp,             d_sc_r,d_sc_g,d_sc_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "SC HPF",  1);
+hw_knob_c(25, 766,470,16, 420, 42, slider42, 0,100,1,    100,  sk_shp,             d_sc_r,d_sc_g,d_sc_b, d_ptr_r,d_ptr_g,d_ptr_b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "DYN MIX", 1);
 
 txtc(854,224,8,"GR", sk_lbl_r,sk_lbl_g,sk_lbl_b);
 seg_grmeter_c(844,238,22,240, gr_smooth, sk_gr,sk_gg,sk_gb);
@@ -1704,12 +2613,12 @@ model_btn(906,124,46,24, 3, pre_model, "API");
 model_btn(957,124,46,24, 4, pre_model, "TRID");
 model_btn(1008,124,46,24, 5, pre_model, "HELIOS");
 
-hw_knob_c(980,196,21, 120, 12, slider12, 0,100,1,    10, sk_shp, k1r,k1g,k1b, p1r,p1g,p1b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "DRIVE %",   1);
-hw_knob_c(980,288,21, 130, 13, slider13, -10,10,0.1, 0,  sk_shp, k2r,k2g,k2b, p2r,p2g,p2b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "TONE",      1);
-hw_knob_c(980,380,21, 70,  7,  slider7,  0,12,0.1,   0,  sk_shp, k4r,k4g,k4b, p4r,p4g,p4b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "CLIP DRV",  1);
+hw_knob_c(26, 980,196,21, 120, 12, slider12, 0,100,1,    10, sk_shp==1?5:sk_shp, k1r,k1g,k1b, p1r,p1g,p1b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "DRIVE %",   1);
+hw_knob_c(27, 980,288,21, 130, 13, slider13, -10,10,0.1, 0,  sk_shp==1?5:sk_shp, k2r,k2g,k2b, p2r,p2g,p2b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "TONE",      1);
+hw_knob_c(28, 980,380,21, 70,  7,  slider7,  0,12,0.1,   0,  sk_shp,             k4r,k4g,k4b, p4r,p4g,p4b, sk_lbl_r,sk_lbl_g,sk_lbl_b, "CLIP DRV",  1);
 
-hw_knob_c(940,470,15, 430, 43, slider43, 0,100,1, 100, sk_shp, 166,172,180, 28,30,34, sk_lbl_r,sk_lbl_g,sk_lbl_b, "LINK %", 1);
-hw_knob_c(1020,470,15, 490, 49, slider49, 0,100,1, 15,  sk_shp, 166,172,180, 28,30,34, sk_lbl_r,sk_lbl_g,sk_lbl_b, "CHAR %", 1);
+hw_knob_c(29, 940,470,15, 430, 43, slider43, 0,100,1, 100, sk_shp, 166,172,180, 28,30,34, sk_lbl_r,sk_lbl_g,sk_lbl_b, "LINK %", 1);
+hw_knob_c(30, 1020,470,15, 490, 49, slider49, 0,100,1, 15,  sk_shp, 166,172,180, 28,30,34, sk_lbl_r,sk_lbl_g,sk_lbl_b, "CHAR %", 1);
 
 // ============================================================
 //  COL 6: OUTPUT / METERING

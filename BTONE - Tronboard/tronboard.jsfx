@@ -1,6 +1,8 @@
 desc:BTONE - Tronboard (Multi-FX & Amp Modeler)
 author:BTONE
 version:1.0.0
+changelog:Initial ReaPack release.
+about:Multi-FX pedalboard with 12 serial slots and 46 effects across dynamics, drive, amps, cabinets, modulation and delay/reverb.
 tags:guitar multi-fx amp cab distortion overdrive modulation delay reverb tuner
 options:no_meter want_all_kb
 
