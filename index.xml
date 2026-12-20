@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="BTONE" commit="2bfed9382dd04e91cc7bcd07bbf4da386352d21d">
+<index version="1" name="BTONE" commit="7169ca152465f1b22c748b1e1c84c838523d5f57">
   <category name="80SERIES">
     <reapack name="BTONE_80_Series11.jsfx" type="effect" desc="BTONE - 80 Series (British Console Channel Strip)">
       <metadata>
@@ -258,6 +258,23 @@
       </version>
     </reapack>
   </category>
+  <category name="FX-RACK">
+    <reapack name="BTONE_Modular_FX_Rack.jsfx" type="effect" desc="BTONE - Modular FX Rack (4-Bay 43-Effect Multi-FX)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular multi-FX rack with four reorderable bays and 43 effects: 12 modulation, 11 delay, 12 reverb/space and 8 utility effects. Features per-bay bypass, 8 color themes, 4 panel layouts, tempo sync, 8 factory presets plus 1 user preset. Zero-latency JSFX.\par}
+}
+]]></description>
+      </metadata>
+      <version name="2.0.0" author="BTONE" time="2026-12-20T03:11:11Z">
+        <changelog><![CDATA[Initial ReaPack release. Four-bay modular rack with 43 effects across modulation, delay, reverb/space and utility categories, 8 factory presets plus a user preset slot and full parameter automation.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/7169ca152465f1b22c748b1e1c84c838523d5f57/FX-RACK/BTONE_Modular_FX_Rack.jsfx</source>
+      </version>
+    </reapack>
+  </category>
   <category name="NEVE33609">
     <reapack name="NEVE33609.jsfx" type="effect" desc="BTONE - Neve 33609">
       <metadata>
@@ -296,6 +313,23 @@
       </version>
     </reapack>
   </category>
+  <category name="RACKLAB">
+    <reapack name="RackLab.jsfx" type="effect" desc="BTONE - RackLab (Modular Console Rack)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular console rack with 7 reorderable slots and 29 modules covering SSL, API, Neve, vintage FET/tube, tape and bus processors. Includes factory preset chains, A/B comparison, 1x/2x/4x oversampling, mono/stereo operation and sidechain inputs.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-20T03:11:11Z">
+        <changelog><![CDATA[Initial ReaPack release. Seven-slot modular console rack with 29 modules, factory preset chains, A/B compare and 1x/2x/4x oversampling.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/7169ca152465f1b22c748b1e1c84c838523d5f57/RACKLAB/RackLab.jsfx</source>
+      </version>
+    </reapack>
+  </category>
   <category name="SPLITBOARD">
     <reapack name="SplitBoard_MultiFX.jsfx" type="effect" desc="BTONE - SplitBoard MultiFX (10-Stage Serial + Parallel Guitar Multi-FX &amp; Amp Modeler)">
       <metadata>
@@ -327,6 +361,23 @@
       <version name="1.0.0" author="BTONE" time="2026-12-15T02:09:20Z">
         <changelog><![CDATA[Initial release with full SSL 4000 E style architecture, BLK/BRN EQ modes, dynamics, filters and triple-buffered @gfx GUI.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/SSL4000CHANNEL/BTONE%20-%20B4000%20E.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="STUBER800">
+    <reapack name="BTONE_Stuber_A800.jsfx" type="effect" desc="BTONE - Stuber A800 (Reel-to-Reel Tape Machine Emulation)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Studer A800-style reel-to-reel tape machine emulation with input drive, bias, HF calibration, low bump, wow and flutter, output trim, Ampex 456 / BASF 900 / Quantegy GP9 formulas, 15/30 IPS speeds, tape hiss, 1x/2x/4x oversampling and six factory presets. Zero external assets.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="BTONE" time="2026-12-20T03:11:11Z">
+        <changelog><![CDATA[Initial ReaPack release. Analog tape machine emulation with magnetic hysteresis, three tape formulas, 15/30 IPS speeds, wow and flutter, six presets and procedural GUI.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/7169ca152465f1b22c748b1e1c84c838523d5f57/STUBER800/BTONE_Stuber_A800.jsfx</source>
       </version>
     </reapack>
   </category>
