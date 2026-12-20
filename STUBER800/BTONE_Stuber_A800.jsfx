@@ -1,0 +1,2622 @@
+desc:BTONE - Stuber A800 (Reel-to-Reel Tape Machine Emulation)
+author:BTONE
+version:1.0.0
+changelog:Initial ReaPack release. Analog tape machine emulation with magnetic hysteresis, three tape formulas, 15/30 IPS speeds, wow and flutter, six presets and procedural GUI.
+about:Studer A800-style reel-to-reel tape machine emulation with input drive, bias, HF calibration, low bump, wow and flutter, output trim, Ampex 456 / BASF 900 / Quantegy GP9 formulas, 15/30 IPS speeds, tape hiss, 1x/2x/4x oversampling and six factory presets. Zero external assets.
+tags:tape saturation vintage analog mastering studer a800 hysteresis wow flutter btone
+options:no_meter
+
+// BTONE STUBER A800 EMULATION - Native REAPER JSFX (EEL2)
+// Zero external graphics: 100% procedural @gfx vector & shader rendering
+
+slider1:drive_db=0<-12,18,0.1>-Input Drive (dB)
+slider2:bias_pct=0<-50,50,0.5>-Bias (%)
+slider3:hf_cal_db=0<-6,6,0.1>-HF Cal (dB)
+slider4:low_bump_db=1.5<0,6,0.1>-Low Bump (dB)
+slider5:wow_flutter_pct=12<0,100,0.5>-Wow & Flutter (%)
+slider6:output_db=0<-18,18,0.1>-Output Trim (dB)
+slider7:formula=0<0,2,1{Ampex 456,BASF 900,Quantegy GP9}>-Tape Formula
+slider8:speed_mode=1<0,1,1{15 IPS,30 IPS}>-Tape Speed
+slider9:bypass_sw=0<0,1,1{Active,Bypass}>-Bypass
+slider10:monitor_tape=1<0,1,1{Input,Tape}>-Monitor Mode
+slider11:auto_gain=1<0,1,1{Off,On}>-Auto Gain
+slider12:preset_idx=0<0,5,1{Studio Master 30 IPS,Warm Mix Bus 15 IPS,Punchy Drum Bus 15 IPS,Clean Mastering GP9,Hot Analog Drive 456,Vintage Flutter Deck}>-Preset
+slider13:power_on=1<0,1,1{Standby,On}>-Power
+slider14:os_mode=1<0,2,1{1x,2x,4x}>-Oversampling
+slider15:vu_cal_mode=0<0,1,1{-18 dBFS,-14 dBFS}>-VU Calibration
+slider16:noise_on=0<0,1,1{Off,Subtle}>-Tape Hiss
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+ext_noinit = 1;
+gfx_ext_retina = 1;
+
+// Memory Layout (64-bit float array)
+BUF_LEN = 4096;
+BUF_MASK = BUF_LEN - 1;
+BUF_L = 0;
+BUF_R = BUF_LEN;
+
+// Delay / transport state
+w_idx = 0;
+wow_ph1 = 0.0;
+wow_ph2 = 1.7;
+flut_ph1 = 0.4;
+flut_ph2 = 2.9;
+drift_l = 0.0;
+drift_r = 0.0;
+
+// Smooth parameter states
+sm_drive = 1.0;
+sm_out = 1.0;
+sm_bias = 0.0;
+sm_wf = 0.12;
+sm_wet = 1.0;
+sm_pwr = 1.0;
+
+// Hysteresis & transformer states
+flux_l = 0.0;
+flux_r = 0.0;
+dc_x1_l = 0.0; dc_y1_l = 0.0;
+dc_x1_r = 0.0; dc_y1_r = 0.0;
+
+// Oversampling filter states (2x & 4x cascaded halfband/LPF)
+os_up1_l = 0; os_up2_l = 0; os_dn1_l = 0; os_dn2_l = 0;
+os_up1_r = 0; os_up2_r = 0; os_dn1_r = 0; os_dn2_r = 0;
+os4_up1_l = 0; os4_dn1_l = 0;
+os4_up1_r = 0; os4_dn1_r = 0;
+
+// Biquad filter state variables
+// 1: Pre-emphasis, 2: De-emphasis, 3: Low Bump, 4: HF Cal, 5: Head HF Roll-off
+pre_x1_l=0; pre_x2_l=0; pre_y1_l=0; pre_y2_l=0;
+pre_x1_r=0; pre_x2_r=0; pre_y1_r=0; pre_y2_r=0;
+
+de_x1_l=0; de_x2_l=0; de_y1_l=0; de_y2_l=0;
+de_x1_r=0; de_x2_r=0; de_y1_r=0; de_y2_r=0;
+
+lb_x1_l=0; lb_x2_l=0; lb_y1_l=0; lb_y2_l=0;
+lb_x1_r=0; lb_x2_r=0; lb_y1_r=0; lb_y2_r=0;
+
+hf_x1_l=0; hf_x2_l=0; hf_y1_l=0; hf_y2_l=0;
+hf_x1_r=0; hf_x2_r=0; hf_y1_r=0; hf_y2_r=0;
+
+gap_x1_l=0; gap_x2_l=0; gap_y1_l=0; gap_y2_l=0;
+gap_x1_r=0; gap_x2_r=0; gap_y1_r=0; gap_y2_r=0;
+
+// VU Metering & Reel Animation State
+vu_env_l = 0.0;
+vu_env_r = 0.0;
+vu_peak_l = 0.0;
+vu_peak_r = 0.0;
+reel_ang_l = 0.15;
+reel_ang_r = 0.48;
+reel_vel = 0.0;
+tape_pos = 0.22;     // 0.10 (Supply full) -> 0.90 (Take-up full)
+rewinding = 0;       // 0 = normal forward play, 1 = smooth auto-rewind
+tape_shimmer = 0.0;
+roller_ang = 0.0;
+last_gfx_time = time_precise();
+
+// UI Interaction State
+drag_ctrl = -1;
+drag_start_y = 0;
+drag_start_val = 0;
+hover_ctrl = -1;
+last_click_time = 0;
+last_click_ctrl = -1;
+menu_open = 0;
+settings_open = 0;
+cached_w = -1;
+cached_h = -1;
+need_static_rebuild = 1;
+vu_buf_w = -1;
+vu_buf_h = -1;
+vu_cached_lit = -1;
+pwr_buf_w = -1;
+pwr_cached_on = -1;
+pwr_cached_hov = -1;
+KNOB_CACHE_ANG = 9216;
+KNOB_CACHE_ST = 9224;
+knob_cached_w = -1;
+ki_init = 0;
+loop(6,
+  KNOB_CACHE_ANG[ki_init] = -999.0;
+  KNOB_CACHE_ST[ki_init] = -1;
+  ki_init += 1;
+);
+mouse_prev = 0;
+
+// Math Helpers
+function clamp(v, lo, hi) (
+  v < lo ? lo : (v > hi ? hi : v);
+);
+
+function sstep(e0, e1, x) local(t) (
+  t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  t * t * (3.0 - 2.0 * t);
+);
+
+function db2lin(db) (
+  pow(10.0, db * 0.05);
+);
+
+function lin2db(lin) (
+  20.0 * log10(max(lin, 0.0000001));
+);
+
+// Biquad Coefficient Calculators
+function calc_shelf_high(freq, q, gain_db, sr_val)
+  local(A, w0, cw, sw, alpha, sqA, a0) (
+  A = pow(10.0, gain_db * 0.025);
+  w0 = 2.0 * $pi * clamp(freq, 20.0, sr_val * 0.46) / sr_val;
+  cw = cos(w0);
+  sw = sin(w0);
+  alpha = sw / (2.0 * q);
+  sqA = 2.0 * sqrt(A) * alpha;
+  a0 = (A + 1.0) - (A - 1.0) * cw + sqA;
+  bq_b0 = (A * ((A + 1.0) + (A - 1.0) * cw + sqA)) / a0;
+  bq_b1 = (-2.0 * A * ((A - 1.0) + (A + 1.0) * cw)) / a0;
+  bq_b2 = (A * ((A + 1.0) + (A - 1.0) * cw - sqA)) / a0;
+  bq_a1 = (2.0 * ((A - 1.0) - (A + 1.0) * cw)) / a0;
+  bq_a2 = ((A + 1.0) - (A - 1.0) * cw - sqA) / a0;
+);
+
+function calc_peaking(freq, q, gain_db, sr_val)
+  local(A, w0, cw, sw, alpha, a0) (
+  A = pow(10.0, gain_db * 0.025);
+  w0 = 2.0 * $pi * clamp(freq, 20.0, sr_val * 0.46) / sr_val;
+  cw = cos(w0);
+  sw = sin(w0);
+  alpha = sw / (2.0 * q);
+  a0 = 1.0 + alpha / A;
+  bq_b0 = (1.0 + alpha * A) / a0;
+  bq_b1 = (-2.0 * cw) / a0;
+  bq_b2 = (1.0 - alpha * A) / a0;
+  bq_a1 = (-2.0 * cw) / a0;
+  bq_a2 = (1.0 - alpha / A) / a0;
+);
+
+function calc_lpf(freq, q, sr_val)
+  local(w0, cw, sw, alpha, a0) (
+  w0 = 2.0 * $pi * clamp(freq, 40.0, sr_val * 0.48) / sr_val;
+  cw = cos(w0);
+  sw = sin(w0);
+  alpha = sw / (2.0 * q);
+  a0 = 1.0 + alpha;
+  bq_b0 = ((1.0 - cw) * 0.5) / a0;
+  bq_b1 = (1.0 - cw) / a0;
+  bq_b2 = ((1.0 - cw) * 0.5) / a0;
+  bq_a1 = (-2.0 * cw) / a0;
+  bq_a2 = (1.0 - alpha) / a0;
+);
+
+function update_dsp_params()
+  local(bump_freq, bump_gain, pre_freq, pre_gain, gap_freq, bias_hf, form_hf) (
+  sr_safe = max(srate, 44100);
+
+  // Tape Formula Characteristics
+  // 0: Ampex 456 (classic warm, medium headroom)
+  // 1: BASF 900 (punchy, +2.5 dB headroom)
+  // 2: Quantegy GP9 (modern clean, +4.5 dB headroom)
+  formula == 0 ? (
+    form_headroom = 1.0;
+    form_asym = 0.045;
+    form_hf = -0.35;
+    form_bump_offset = 0.4;
+  ) : formula == 1 ? (
+    form_headroom = 0.75;
+    form_asym = 0.032;
+    form_hf = 0.15;
+    form_bump_offset = 0.6;
+  ) : (
+    form_headroom = 0.58;
+    form_asym = 0.022;
+    form_hf = 0.45;
+    form_bump_offset = 0.2;
+  );
+
+  // Speed Characteristics (15 IPS vs 30 IPS)
+  speed_mode == 0 ? (
+    // 15 IPS: deeper 58 Hz head bump, warmer HF roll-off, more pre-emphasis
+    bump_freq = 58.0;
+    pre_freq = 3180.0;
+    pre_gain = 4.2;
+    gap_freq = 16200.0;
+    wf_speed_scale = 1.0;
+  ) : (
+    // 30 IPS: tighter 112 Hz head bump, extended top end
+    bump_freq = 112.0;
+    pre_freq = 4800.0;
+    pre_gain = 2.8;
+    gap_freq = 22500.0;
+    wf_speed_scale = 0.62;
+  );
+
+  // Bias affects HF self-erasure and asymmetry
+  bias_norm = bias_pct * 0.02; // -1.0 .. +1.0
+  bias_hf = -bias_norm * 1.4;
+
+  // 1. Pre-emphasis filter
+  calc_shelf_high(pre_freq, 0.707, pre_gain, sr_safe);
+  pre_b0 = bq_b0; pre_b1 = bq_b1; pre_b2 = bq_b2; pre_a1 = bq_a1; pre_a2 = bq_a2;
+
+  // 2. De-emphasis filter (matched inverse minus bias self-erasure)
+  calc_shelf_high(pre_freq, 0.707, -pre_gain + bias_hf * 0.6, sr_safe);
+  de_b0 = bq_b0; de_b1 = bq_b1; de_b2 = bq_b2; de_a1 = bq_a1; de_a2 = bq_a2;
+
+  // 3. Low Bump (Stuber head resonance)
+  bump_gain = low_bump_db + form_bump_offset;
+  calc_peaking(bump_freq, 1.15, bump_gain, sr_safe);
+  lb_b0 = bq_b0; lb_b1 = bq_b1; lb_b2 = bq_b2; lb_a1 = bq_a1; lb_a2 = bq_a2;
+
+  // 4. HF Cal Shelf
+  calc_shelf_high(6800.0, 0.707, hf_cal_db + form_hf, sr_safe);
+  hf_b0 = bq_b0; hf_b1 = bq_b1; hf_b2 = bq_b2; hf_a1 = bq_a1; hf_a2 = bq_a2;
+
+  // 5. Head Gap Loss LPF
+  calc_lpf(gap_freq, 0.62, sr_safe);
+  gap_b0 = bq_b0; gap_b1 = bq_b1; gap_b2 = bq_b2; gap_a1 = bq_a1; gap_a2 = bq_a2;
+
+  // Target Gains
+  tgt_drive = db2lin(drive_db);
+  auto_comp_db = auto_gain ? (-drive_db * 0.76 - (drive_db > 0 ? drive_db * 0.06 : 0)) : 0.0;
+  tgt_out = db2lin(output_db + auto_comp_db);
+  tgt_wf = (wow_flutter_pct * 0.01) * wf_speed_scale;
+  tgt_wet = (bypass_sw == 0 && power_on == 1) ? 1.0 : 0.0;
+
+  // Smoothing coefficients
+  coeff_fast = 1.0 - exp(-1.0 / (0.015 * sr_safe));
+  coeff_dc = exp(-2.0 * $pi * 11.0 / sr_safe);
+  coeff_vu_atk = 1.0 - exp(-1.0 / (0.11 * sr_safe));
+  coeff_vu_rel = 1.0 - exp(-1.0 / (0.24 * sr_safe));
+);
+
+function load_preset(p) (
+  preset_idx = clamp(floor(p + 0.5), 0, 5);
+  preset_idx == 0 ? ( // Studio Master 30 IPS
+    drive_db = 0.0; bias_pct = 0.0; hf_cal_db = 0.0; low_bump_db = 1.5; wow_flutter_pct = 12.0; output_db = 0.0; formula = 0; speed_mode = 1;
+  ) : preset_idx == 1 ? ( // Warm Mix Bus 15 IPS
+    drive_db = 3.5; bias_pct = 12.0; hf_cal_db = -0.6; low_bump_db = 2.8; wow_flutter_pct = 18.0; output_db = 0.0; formula = 0; speed_mode = 0;
+  ) : preset_idx == 2 ? ( // Punchy Drum Bus 15 IPS
+    drive_db = 6.0; bias_pct = -8.0; hf_cal_db = 1.2; low_bump_db = 3.8; wow_flutter_pct = 8.0; output_db = 0.5; formula = 1; speed_mode = 0;
+  ) : preset_idx == 3 ? ( // Clean Mastering GP9
+    drive_db = -1.5; bias_pct = 4.0; hf_cal_db = 0.5; low_bump_db = 0.8; wow_flutter_pct = 4.0; output_db = 0.0; formula = 2; speed_mode = 1;
+  ) : preset_idx == 4 ? ( // Hot Analog Drive 456
+    drive_db = 11.5; bias_pct = 20.0; hf_cal_db = 1.5; low_bump_db = 3.2; wow_flutter_pct = 22.0; output_db = -0.5; formula = 0; speed_mode = 0;
+  ) : ( // Vintage Flutter Deck
+    drive_db = 4.5; bias_pct = -15.0; hf_cal_db = -2.0; low_bump_db = 4.2; wow_flutter_pct = 62.0; output_db = 0.0; formula = 0; speed_mode = 0;
+  );
+  slider_automate(slider1); slider_automate(slider2); slider_automate(slider3);
+  slider_automate(slider4); slider_automate(slider5); slider_automate(slider6);
+  slider_automate(slider7); slider_automate(slider8); slider_automate(slider12);
+  update_dsp_params();
+);
+
+// Fast smooth tanh approximation for EEL2
+function fast_tanh(x) local(x2, a) (
+  x = clamp(x, -4.5, 4.5);
+  x2 = x * x;
+  x * (27.0 + x2) / (27.0 + 9.0 * x2);
+);
+
+// Magnetic Hysteresis Core
+function tape_saturate_sample(x, flux_prev, asym, headroom, bias_n)
+  local(drv, h_in, sat, asym_shift, out_flux) (
+  drv = x * headroom;
+  // Subtle hysteresis magnetic memory lag
+  h_in = drv + flux_prev * (0.12 + 0.06 * bias_n);
+  asym_shift = asym + bias_n * 0.035;
+  sat = fast_tanh(h_in + asym_shift) - fast_tanh(asym_shift);
+  // Soft cubic compression blend for Stuber sweet-spot
+  out_flux = sat * 0.88 + drv * 0.12 / (1.0 + drv * drv * 0.35);
+  last_flux = out_flux * 0.65;
+  out_flux / headroom;
+);
+
+// Hermite 4-point fractional delay reader
+function read_delay_cubic(base, idx, delay_samps)
+  local(rpos, i0, im1, i1, i2, frac, ym1, y0, y1, y2, c0, c1, c2, c3) (
+  rpos = idx - delay_samps;
+  rpos < 0 ? rpos += BUF_LEN;
+  i0 = floor(rpos);
+  frac = rpos - i0;
+  im1 = (i0 - 1) & BUF_MASK;
+  i0 = i0 & BUF_MASK;
+  i1 = (i0 + 1) & BUF_MASK;
+  i2 = (i0 + 2) & BUF_MASK;
+
+  ym1 = base[im1];
+  y0  = base[i0];
+  y1  = base[i1];
+  y2  = base[i2];
+
+  c0 = y0;
+  c1 = 0.5 * (y1 - ym1);
+  c2 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
+  c3 = 0.5 * (y2 - ym1) + 1.5 * (y0 - y1);
+  ((c3 * frac + c2) * frac + c1) * frac + c0;
+);
+
+update_dsp_params();
+
+@slider
+update_dsp_params();
+
+@sample
+// Parameter smoothing
+sm_drive += (tgt_drive - sm_drive) * coeff_fast;
+sm_out   += (tgt_out - sm_out) * coeff_fast;
+sm_bias  += (bias_norm - sm_bias) * coeff_fast;
+sm_wf    += (tgt_wf - sm_wf) * coeff_fast;
+sm_wet   += (tgt_wet - sm_wet) * coeff_fast;
+
+dry_l = spl0;
+dry_r = spl1;
+
+// Bypass fast exit if fully bypassed and settled
+(sm_wet < 0.0005 && tgt_wet == 0.0) ? (
+  spl0 = dry_l;
+  spl1 = dry_r;
+  vu_env_l *= 0.999;
+  vu_env_r *= 0.999;
+) : (
+  // Input Stage + DC Blocker
+  in_l = dry_l * sm_drive;
+  in_r = dry_r * sm_drive;
+
+  // Input transformer gentle 2nd/3rd coloration (active even in INPUT monitor mode)
+  xf_l = in_l - 0.015 * in_l * in_l + 0.008 * in_l * in_l * in_l;
+  xf_r = in_r - 0.015 * in_r * in_r + 0.008 * in_r * in_r * in_r;
+
+  dc_y1_l = xf_l - dc_x1_l + coeff_dc * dc_y1_l; dc_x1_l = xf_l; in_l = dc_y1_l;
+  dc_y1_r = xf_r - dc_x1_r + coeff_dc * dc_y1_r; dc_x1_r = xf_r; in_r = dc_y1_r;
+
+  monitor_tape == 0 ? (
+    // Monitor INPUT: transformer-colored electronics path without tape hysteresis/losses
+    proc_l = in_l * sm_out;
+    proc_r = in_r * sm_out;
+  ) : (
+    // Optional subtle vintage tape hiss
+    noise_on ? (
+      n_l = (rand(2.0) - 1.0) * 0.000045;
+      n_r = (rand(2.0) - 1.0) * 0.000045;
+      in_l += n_l;
+      in_r += n_r;
+    );
+
+    // 1. Pre-Emphasis
+    y_l = pre_b0*in_l + pre_b1*pre_x1_l + pre_b2*pre_x2_l - pre_a1*pre_y1_l - pre_a2*pre_y2_l;
+    pre_x2_l = pre_x1_l; pre_x1_l = in_l; pre_y2_l = pre_y1_l; pre_y1_l = y_l;
+    y_r = pre_b0*in_r + pre_b1*pre_x1_r + pre_b2*pre_x2_r - pre_a1*pre_y1_r - pre_a2*pre_y2_r;
+    pre_x2_r = pre_x1_r; pre_x1_r = in_r; pre_y2_r = pre_y1_r; pre_y1_r = y_r;
+
+    // 2. Oversampled Magnetic Hysteresis Saturation
+    os_mode == 0 ? (
+      sat_l = tape_saturate_sample(y_l, flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      sat_r = tape_saturate_sample(y_r, flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+    ) : os_mode == 1 ? (
+      // 2x Oversampling with linear-interpolated upsample + smoothing half-band
+      m_l = 0.5 * (os_up1_l + y_l); os_up1_l = y_l;
+      s1_l = tape_saturate_sample(m_l, flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      s2_l = tape_saturate_sample(y_l, flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      sat_l = 0.5 * (s1_l + s2_l);
+      sat_l = 0.72 * sat_l + 0.28 * os_dn1_l; os_dn1_l = sat_l;
+
+      m_r = 0.5 * (os_up1_r + y_r); os_up1_r = y_r;
+      s1_r = tape_saturate_sample(m_r, flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+      s2_r = tape_saturate_sample(y_r, flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+      sat_r = 0.5 * (s1_r + s2_r);
+      sat_r = 0.72 * sat_r + 0.28 * os_dn1_r; os_dn1_r = sat_r;
+    ) : (
+      // 4x Oversampling
+      prev_l = os_up1_l; os_up1_l = y_l;
+      q1_l = prev_l + 0.25 * (y_l - prev_l);
+      q2_l = prev_l + 0.50 * (y_l - prev_l);
+      q3_l = prev_l + 0.75 * (y_l - prev_l);
+      s1_l = tape_saturate_sample(q1_l, flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      s2_l = tape_saturate_sample(q2_l, flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      s3_l = tape_saturate_sample(q3_l, flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      s4_l = tape_saturate_sample(y_l,  flux_l, form_asym, form_headroom, sm_bias); flux_l = last_flux;
+      sat_l = 0.25 * (s1_l + s2_l + s3_l + s4_l);
+      sat_l = 0.75 * sat_l + 0.25 * os_dn1_l; os_dn1_l = sat_l;
+
+      prev_r = os_up1_r; os_up1_r = y_r;
+      q1_r = prev_r + 0.25 * (y_r - prev_r);
+      q2_r = prev_r + 0.50 * (y_r - prev_r);
+      q3_r = prev_r + 0.75 * (y_r - prev_r);
+      s1_r = tape_saturate_sample(q1_r, flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+      s2_r = tape_saturate_sample(q2_r, flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+      s3_r = tape_saturate_sample(q3_r, flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+      s4_r = tape_saturate_sample(y_r,  flux_r, form_asym, form_headroom, sm_bias); flux_r = last_flux;
+      sat_r = 0.25 * (s1_r + s2_r + s3_r + s4_r);
+      sat_r = 0.75 * sat_r + 0.25 * os_dn1_r; os_dn1_r = sat_r;
+    );
+
+    // 3. De-Emphasis
+    d_l = de_b0*sat_l + de_b1*de_x1_l + de_b2*de_x2_l - de_a1*de_y1_l - de_a2*de_y2_l;
+    de_x2_l = de_x1_l; de_x1_l = sat_l; de_y2_l = de_y1_l; de_y1_l = d_l;
+    d_r = de_b0*sat_r + de_b1*de_x1_r + de_b2*de_x2_r - de_a1*de_y1_r - de_a2*de_y2_r;
+    de_x2_r = de_x1_r; de_x1_r = sat_r; de_y2_r = de_y1_r; de_y1_r = d_r;
+
+    // 4. Low Bump (Head Resonance)
+    b_l = lb_b0*d_l + lb_b1*lb_x1_l + lb_b2*lb_x2_l - lb_a1*lb_y1_l - lb_a2*lb_y2_l;
+    lb_x2_l = lb_x1_l; lb_x1_l = d_l; lb_y2_l = lb_y1_l; lb_y1_l = b_l;
+    b_r = lb_b0*d_r + lb_b1*lb_x1_r + lb_b2*lb_x2_r - lb_a1*lb_y1_r - lb_a2*lb_y2_r;
+    lb_x2_r = lb_x1_r; lb_x1_r = d_r; lb_y2_r = lb_y1_r; lb_y1_r = b_r;
+
+    // 5. HF Cal Shelf
+    h_l = hf_b0*b_l + hf_b1*hf_x1_l + hf_b2*hf_x2_l - hf_a1*hf_y1_l - hf_a2*hf_y2_l;
+    hf_x2_l = hf_x1_l; hf_x1_l = b_l; hf_y2_l = hf_y1_l; hf_y1_l = h_l;
+    h_r = hf_b0*b_r + hf_b1*hf_x1_r + hf_b2*hf_x2_r - hf_a1*hf_y1_r - hf_a2*hf_y2_r;
+    hf_x2_r = hf_x1_r; hf_x1_r = b_r; hf_y2_r = hf_y1_r; hf_y1_r = h_r;
+
+    // 6. Head Gap Loss LPF
+    g_l = gap_b0*h_l + gap_b1*gap_x1_l + gap_b2*gap_x2_l - gap_a1*gap_y1_l - gap_a2*gap_y2_l;
+    gap_x2_l = gap_x1_l; gap_x1_l = h_l; gap_y2_l = gap_y1_l; gap_y1_l = g_l;
+    g_r = gap_b0*h_r + gap_b1*gap_x1_r + gap_b2*gap_x2_r - gap_a1*gap_y1_r - gap_a2*gap_y2_r;
+    gap_x2_r = gap_x1_r; gap_x1_r = h_r; gap_y2_r = gap_y1_r; gap_y1_r = g_r;
+
+    // 7. Wow & Flutter Mechanical Delay Modulation
+    BUF_L[w_idx] = g_l;
+    BUF_R[w_idx] = g_r;
+
+    sm_wf > 0.001 ? (
+      wow_ph1 += 2.0 * $pi * 0.72 / sr_safe; wow_ph1 > 2.0 * $pi ? wow_ph1 -= 2.0 * $pi;
+      wow_ph2 += 2.0 * $pi * 1.38 / sr_safe; wow_ph2 > 2.0 * $pi ? wow_ph2 -= 2.0 * $pi;
+      flut_ph1 += 2.0 * $pi * 6.85 / sr_safe; flut_ph1 > 2.0 * $pi ? flut_ph1 -= 2.0 * $pi;
+      flut_ph2 += 2.0 * $pi * 11.4 / sr_safe; flut_ph2 > 2.0 * $pi ? flut_ph2 -= 2.0 * $pi;
+
+      mod_common = (sin(wow_ph1) * 0.65 + sin(wow_ph2) * 0.35) * 0.0016 +
+                   (sin(flut_ph1) * 0.6 + sin(flut_ph2) * 0.4) * 0.00028;
+      // Subtle stereo azimuth variance
+      mod_az = sin(flut_ph1 * 0.5 + 0.8) * 0.000045;
+
+      del_s_l = (0.0030 + (mod_common + mod_az) * sm_wf) * sr_safe;
+      del_s_r = (0.0030 + (mod_common - mod_az) * sm_wf) * sr_safe;
+      del_s_l = clamp(del_s_l, 4.0, 2000.0);
+      del_s_r = clamp(del_s_r, 4.0, 2000.0);
+
+      wf_l = read_delay_cubic(BUF_L, w_idx, del_s_l);
+      wf_r = read_delay_cubic(BUF_R, w_idx, del_s_r);
+    ) : (
+      wf_l = g_l;
+      wf_r = g_r;
+    );
+
+    w_idx = (w_idx + 1) & BUF_MASK;
+
+    // 8. Output Trim + Subtle Protective Clip
+    proc_l = wf_l * sm_out;
+    proc_r = wf_r * sm_out;
+  );
+
+  // Soft ceiling protection > +1.5 dBFS
+  abs(proc_l) > 1.15 ? proc_l = sign(proc_l) * (1.15 + 0.1 * fast_tanh((abs(proc_l) - 1.15) * 4.0));
+  abs(proc_r) > 1.15 ? proc_r = sign(proc_r) * (1.15 + 0.1 * fast_tanh((abs(proc_r) - 1.15) * 4.0));
+
+  // Crossfade dry/wet for clickless bypass & power
+  spl0 = dry_l + (proc_l - dry_l) * sm_wet;
+  spl1 = dry_r + (proc_r - dry_r) * sm_wet;
+
+  // True Stereo VU Ballistics
+  abs_l = abs(spl0) * 1.18;
+  abs_r = abs(spl1) * 1.18;
+  vu_env_l += (abs_l - vu_env_l) * (abs_l > vu_env_l ? coeff_vu_atk : coeff_vu_rel);
+  vu_env_r += (abs_r - vu_env_r) * (abs_r > vu_env_r ? coeff_vu_atk : coeff_vu_rel);
+);
+
+@gfx 1120 630
+// =========================================================================
+// PROCEDURAL VECTOR & TEXTURE RENDERING ENGINE (ZERO EXTERNAL ASSETS)
+// =========================================================================
+
+// Scale & centering transform (1120 x 630 design grid)
+BASE_W = 1120.0;
+BASE_H = 630.0;
+sc = min(gfx_w / BASE_W, gfx_h / BASE_H);
+sc = max(sc, 0.3);
+ox = (gfx_w - BASE_W * sc) * 0.5;
+oy = (gfx_h - BASE_H * sc) * 0.5;
+
+function sx(x) ( ox + x * sc; );
+function sy(y) ( oy + y * sc; );
+function sw(w) ( w * sc; );
+
+function col(r, g, b, a) (
+  gfx_r = r; gfx_g = g; gfx_b = b; gfx_a = a;
+);
+
+function col255(r, g, b, a) (
+  gfx_r = r / 255.0; gfx_g = g / 255.0; gfx_b = b / 255.0; gfx_a = a;
+);
+
+// Draw filled rounded rectangle using rects + antialiased corner circles
+function fill_roundrect(x, y, w, h, r)
+  local(px, py, pw, ph, pr) (
+  px = sx(x); py = sy(y); pw = sw(w); ph = sw(h); pr = min(sw(r), min(pw, ph) * 0.5);
+  pr <= 0.5 ? (
+    gfx_rect(px, py, pw, ph, 1);
+  ) : (
+    gfx_rect(px + pr, py, pw - 2*pr, ph, 1);
+    gfx_rect(px, py + pr, pr, ph - 2*pr, 1);
+    gfx_rect(px + pw - pr, py + pr, pr, ph - 2*pr, 1);
+    gfx_circle(px + pr, py + pr, pr, 1, 1);
+    gfx_circle(px + pw - pr, py + pr, pr, 1, 1);
+    gfx_circle(px + pr, py + ph - pr, pr, 1, 1);
+    gfx_circle(px + pw - pr, py + ph - pr, pr, 1, 1);
+  );
+);
+
+function stroke_roundrect(x, y, w, h, r) (
+  gfx_roundrect(sx(x), sy(y), sw(w), sw(h), sw(r), 1);
+);
+
+function draw_line_s(x1, y1, x2, y2) (
+  gfx_line(sx(x1), sy(y1), sx(x2), sy(y2), 1);
+);
+
+function draw_thick_line(x1, y1, x2, y2, thick)
+  local(dx, dy, len, nx, ny, ht) (
+  dx = x2 - x1; dy = y2 - y1;
+  len = sqrt(dx*dx + dy*dy);
+  len > 0.0001 ? (
+    ht = thick * 0.5;
+    nx = (-dy / len) * ht;
+    ny = (dx / len) * ht;
+    gfx_triangle(
+      sx(x1 + nx), sy(y1 + ny),
+      sx(x1 - nx), sy(y1 - ny),
+      sx(x2 - nx), sy(y2 - ny),
+      sx(x2 + nx), sy(y2 + ny)
+    );
+  );
+);
+
+// Draw thick arc ring segment (0 rad = UP 12 o'clock, clockwise)
+function draw_ring_arc(cx, cy, r_in, r_out, a1, a2, segs)
+  local(i, da, th0, th1, s0, c0, s1, c1) (
+  da = (a2 - a1) / segs;
+  i = 0;
+  loop(segs,
+    th0 = a1 + i * da;
+    th1 = th0 + da;
+    s0 = sin(th0); c0 = cos(th0);
+    s1 = sin(th1); c1 = cos(th1);
+    gfx_triangle(
+      sx(cx + s0 * r_in),  sy(cy - c0 * r_in),
+      sx(cx + s0 * r_out), sy(cy - c0 * r_out),
+      sx(cx + s1 * r_out), sy(cy - c1 * r_out),
+      sx(cx + s1 * r_in),  sy(cy - c1 * r_in)
+    );
+    i += 1;
+  );
+);
+
+function draw_text_c(str, cx, cy, f_slot)
+  local(tw, th) (
+  gfx_setfont(f_slot);
+  gfx_measurestr(str, tw, th);
+  gfx_x = sx(cx) - tw * 0.5;
+  gfx_y = sy(cy) - th * 0.5;
+  gfx_drawstr(str);
+);
+
+function draw_text_l(str, lx, cy, f_slot)
+  local(tw, th) (
+  gfx_setfont(f_slot);
+  gfx_measurestr(str, tw, th);
+  gfx_x = sx(lx);
+  gfx_y = sy(cy) - th * 0.5;
+  gfx_drawstr(str);
+);
+
+function draw_text_r(str, rx, cy, f_slot)
+  local(tw, th) (
+  gfx_setfont(f_slot);
+  gfx_measurestr(str, tw, th);
+  gfx_x = sx(rx) - tw;
+  gfx_y = sy(cy) - th * 0.5;
+  gfx_drawstr(str);
+);
+
+// Per-pixel SDF 3D Machined Domed Phillips Screw (recessed well, spherical normal shading & beveled cross-slot)
+function draw_phillips_screw_px(cx, cy, rad, ang, s)
+  local(ca, sa, pad, x0, x1, y0, y1, ix, iy, dx, dy, r, u, ux, uy, nz, ldot,
+        cr, cg, cb, lx, ly, w_s, l_s, d1, d2, d_ctr, d_sl, aa, sh_a) (
+  ca = cos(ang); sa = sin(ang);
+  pad = ceil(rad + 3.0 * s);
+  x0 = max(0, floor(cx - pad));
+  x1 = min(gfx_w - 1, ceil(cx + pad));
+  y0 = max(0, floor(cy - pad));
+  y1 = min(gfx_h - 1, ceil(cy + pad));
+  w_s = max(0.55, rad * 0.145);
+  l_s = rad * 0.54;
+
+  iy = y0;
+  loop(max(0, y1 - y0 + 1),
+    dy = (iy + 0.5) - cy;
+    ix = x0;
+    loop(max(0, x1 - x0 + 1),
+      dx = (ix + 0.5) - cx;
+      r = sqrt(dx * dx + dy * dy);
+      u = r / rad;
+
+      u <= 1.45 ? (
+        // Countersunk recessed well & soft drop shadow
+        r > rad * 0.95 ? (
+          sh_a = 1.0 - sstep(0.95, 1.42, sqrt((dx - 0.35*s)*(dx - 0.35*s) + (dy - 0.55*s)*(dy - 0.55*s)) / rad);
+          sh_a > 0.005 ? (
+            gfx_set(0.02, 0.022, 0.026, 0.72 * sh_a * sh_a);
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+
+        u <= 1.05 ? (
+          aa = clamp(rad + 0.55 - r, 0.0, 1.0);
+          aa > 0.005 ? (
+            ux = r > 0.001 ? dx / r : 0.0;
+            uy = r > 0.001 ? dy / r : -1.0;
+            nz = sqrt(max(0.0, 1.0 - min(0.96, u * u * 0.85)));
+            // Key light from top-left (-0.52, -0.78, 0.75)
+            ldot = clamp(ux * u * (-0.52) + uy * u * (-0.78) + nz * 0.75, 0.0, 1.0);
+            // Machined stainless/satin steel shading + chamfer darken at rim
+            cr = 0.22 + 0.48 * ldot + 0.24 * pow(ldot, 5.0);
+            cg = 0.23 + 0.49 * ldot + 0.24 * pow(ldot, 5.0);
+            cb = 0.24 + 0.50 * ldot + 0.24 * pow(ldot, 5.0);
+            u > 0.82 ? (
+              sh_a = sstep(0.82, 1.0, u);
+              cr *= (1.0 - 0.42 * sh_a);
+              cg *= (1.0 - 0.42 * sh_a);
+              cb *= (1.0 - 0.42 * sh_a);
+            );
+
+            // Deep recessed Phillips cross-slot + center dimple
+            lx = dx * ca + dy * sa;
+            ly = -dx * sa + dy * ca;
+            d1 = max(abs(lx) - l_s, abs(ly) - w_s);
+            d2 = max(abs(ly) - l_s, abs(lx) - w_s);
+            d_ctr = r - w_s * 1.45;
+            d_sl = min(d_ctr, min(d1, d2));
+
+            // Bright subtle bottom-right bevel wall catch around recessed cross
+            d_sl > 0.0 && d_sl < 0.85 * s ? (
+              sh_a = (1.0 - d_sl / (0.85 * s)) * clamp(0.45 + 0.45 * (ux * 0.52 + uy * 0.78), 0.1, 0.85);
+              cr += 0.14 * sh_a; cg += 0.14 * sh_a; cb += 0.14 * sh_a;
+            );
+
+            d_sl <= 0.55 ? (
+              sh_a = clamp(0.55 - d_sl, 0.0, 1.0);
+              cr = cr * (1.0 - sh_a) + 0.065 * sh_a;
+              cg = cg * (1.0 - sh_a) + 0.068 * sh_a;
+              cb = cb * (1.0 - sh_a) + 0.075 * sh_a;
+            );
+
+            gfx_set(min(1.0, cr), min(1.0, cg), min(1.0, cb), aa);
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+// Draw rack mounting bolt with oval milled slot, black-oxide washer & 3D machined Phillips screw
+function draw_rack_screw(cx, cy, ang) (
+  // Outer milled rack-ear oval slot bevel
+  col255(78, 76, 70, 0.55);
+  fill_roundrect(cx - 10.6, cy - 6.6, 21.2, 13.2, 6.6);
+  // Deep recessed oval rack slot
+  col255(12, 12, 11, 1.0);
+  fill_roundrect(cx - 10.0, cy - 6.0, 20.0, 12.0, 6.0);
+  col255(54, 54, 50, 0.8);
+  stroke_roundrect(cx - 10.0, cy - 6.0, 20.0, 12.0, 6.0);
+  // Dark anodized mounting nylon/steel washer around bolt
+  col255(26, 26, 24, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(8.8), 1, 1);
+  col255(68, 66, 62, 0.6);
+  gfx_circle(sx(cx), sy(cy), sw(8.6), 0, 1);
+  // 3D Machined Phillips Screw Head
+  draw_phillips_screw_px(sx(cx), sy(cy), sw(6.8), ang, sc);
+);
+
+// Smooth progressive radial light diffusion (zero hard circular steps)
+function draw_soft_glow(cx, cy, max_r, r_col, g_col, b_col, intensity)
+  local(steps, i, t, rad, alp, prev_mode) (
+  prev_mode = gfx_mode;
+  gfx_mode = 1; // Additive light spill
+  steps = 30;
+  i = 0;
+  loop(steps,
+    t = i / (steps - 1.0);
+    rad = max_r * (1.0 - 0.88 * t);
+    alp = intensity * (0.0016 + 0.034 * t * t * t);
+    col255(r_col, g_col, b_col, alp);
+    gfx_circle(sx(cx), sy(cy), sw(rad), 1, 1);
+    i += 1;
+  );
+  gfx_mode = prev_mode;
+);
+
+// Draw glowing indicator LED with progressive natural light diffusion & 3D jewel dome
+function draw_led(cx, cy, r, is_on, r_col, g_col, b_col)
+  local(i, t, rg, cr, cg, cb) (
+  // Smooth ambient light spill BEFORE bezel so housing frames the jewel cleanly
+  is_on ? (
+    draw_soft_glow(cx, cy, r * 4.8, r_col, g_col, b_col, 0.82);
+  );
+
+  // Outer recessed dark bezel
+  col255(14, 14, 13, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(r + 2.0), 1, 1);
+  col255(78, 76, 70, 0.65);
+  gfx_circle(sx(cx), sy(cy), sw(r + 1.8), 0, 1);
+
+  is_on ? (
+    // Smooth spherical 3D dome gradient
+    i = 0;
+    loop(10,
+      t = i / 9.0;
+      rg = r * (1.0 - t * 0.72);
+      cr = r_col * (0.58 + 0.42 * t) + 255 * pow(t, 2.2) * 0.25;
+      cg = g_col * (0.52 + 0.48 * t) + 245 * pow(t, 2.2) * 0.28;
+      cb = b_col * (0.40 + 0.60 * t) + 215 * pow(t, 2.4) * 0.38;
+      col255(min(255, cr), min(255, cg), min(255, cb), 1.0);
+      gfx_circle(sx(cx - r * 0.14 * t), sy(cy - r * 0.14 * t), sw(rg), 1, 1);
+      i += 1;
+    );
+    // Soft specular highlight
+    col255(255, 248, 224, 0.85);
+    gfx_circle(sx(cx - r * 0.26), sy(cy - r * 0.26), sw(r * 0.26), 1, 1);
+  ) : (
+    // Dark unlit jewel
+    col255(40, 39, 36, 1.0);
+    gfx_circle(sx(cx), sy(cy), sw(r), 1, 1);
+    col255(60, 58, 53, 0.55);
+    gfx_circle(sx(cx - r * 0.15), sy(cy - r * 0.15), sw(r * 0.65), 1, 1);
+    col255(96, 94, 88, 0.38);
+    gfx_circle(sx(cx - r * 0.26), sy(cy - r * 0.26), sw(r * 0.24), 1, 1);
+  );
+);
+
+// --- Exact Subpixel SDF Anti-Aliased Primitives (from Neve 33609) ---
+function sdf_arc(cx, cy, r_mid, a1, a2, thick, cr, cg, cb, alpha, max_w, max_h) local(
+  r_out, r_in, x_start, x_end, px, dx, y_lo, y_hi, py, dy, dist_c, d_rad, ang, d_ang, d, cov
+) (
+  r_out = r_mid + thick * 0.5 + 1.5;
+  r_in = max(0.0, r_mid - thick * 0.5 - 1.5);
+  x_start = max(0, floor(cx - r_out - 1.0));
+  x_end = min(max_w - 1, ceil(cx + r_out + 1.0));
+  px = x_start;
+  loop(max(0, x_end - x_start + 1),
+    dx = (px + 0.5) - cx;
+    abs(dx) <= r_out ? (
+      y_lo = max(0, floor(cy - sqrt(r_out * r_out - dx * dx) - 1.0));
+      y_hi = min(max_h - 1, ceil(cy - sqrt(max(0.0, r_in * r_in - dx * dx)) + 1.0));
+      py = y_lo;
+      loop(max(0, y_hi - y_lo + 1),
+        dy = (py + 0.5) - cy;
+        dist_c = sqrt(dx * dx + dy * dy);
+        d_rad = abs(dist_c - r_mid) - thick * 0.5;
+        ang = atan2(dx, -dy);
+        d_ang = ang < a1 ? (a1 - ang) * dist_c : (ang > a2 ? (ang - a2) * dist_c : 0.0);
+        d = max(d_rad, d_ang);
+        cov = clamp(0.5 - d, 0.0, 1.0);
+        cov > 0.005 ? (
+          gfx_set(cr, cg, cb, cov * alpha);
+          gfx_rect(px, py, 1, 1);
+        );
+        py += 1;
+      );
+    );
+    px += 1;
+  );
+);
+
+// Full-circle SDF arc (supports wrap-around angles across +/- pi)
+function sdf_circle_arc(cx, cy, r_mid, a_gap, thick, cr, cg, cb, alpha, max_w, max_h) local(
+  r_out, r_in, x_start, x_end, px, dx, y_lo, y_hi, py, dy, dist_c, d_rad, ang, d_ang, d, cov
+) (
+  r_out = r_mid + thick * 0.5 + 1.5;
+  r_in = max(0.0, r_mid - thick * 0.5 - 1.5);
+  x_start = max(0, floor(cx - r_out - 1.0));
+  x_end = min(max_w - 1, ceil(cx + r_out + 1.0));
+  y_lo = max(0, floor(cy - r_out - 1.0));
+  y_hi = min(max_h - 1, ceil(cy + r_out + 1.0));
+  py = y_lo;
+  loop(max(0, y_hi - y_lo + 1),
+    dy = (py + 0.5) - cy;
+    px = x_start;
+    loop(max(0, x_end - x_start + 1),
+      dx = (px + 0.5) - cx;
+      dist_c = sqrt(dx * dx + dy * dy);
+      dist_c >= r_in && dist_c <= r_out ? (
+        d_rad = abs(dist_c - r_mid) - thick * 0.5;
+        ang = abs(atan2(dx, -dy)); // 0 at top 12 o'clock, pi at bottom
+        d_ang = ang < a_gap ? (a_gap - ang) * dist_c : 0.0;
+        d = max(d_rad, d_ang);
+        cov = clamp(0.5 - d, 0.0, 1.0);
+        cov > 0.005 ? (
+          gfx_set(cr, cg, cb, cov * alpha);
+          gfx_rect(px, py, 1, 1);
+        );
+      );
+      px += 1;
+    );
+    py += 1;
+  );
+);
+
+function sdf_line(x1, y1, x2, y2, thick, cr, cg, cb, alpha, max_w, max_h) local(
+  dx, dy, len, tx, ty, pad, x_start, x_end, y_start, y_end, px, py, rx, ry, proj, perp, d_end, d, cov
+) (
+  dx = x2 - x1;
+  dy = y2 - y1;
+  len = sqrt(dx * dx + dy * dy);
+  len > 0.001 ? (
+    tx = dx / len;
+    ty = dy / len;
+    pad = thick * 0.5 + 1.5;
+    x_start = max(0, floor(min(x1, x2) - pad));
+    x_end = min(max_w - 1, ceil(max(x1, x2) + pad));
+    y_start = max(0, floor(min(y1, y2) - pad));
+    y_end = min(max_h - 1, ceil(max(y1, y2) + pad));
+    py = y_start;
+    loop(max(0, y_end - y_start + 1),
+      px = x_start;
+      loop(max(0, x_end - x_start + 1),
+        rx = (px + 0.5) - x1;
+        ry = (py + 0.5) - y1;
+        proj = rx * tx + ry * ty;
+        perp = abs(-rx * ty + ry * tx);
+        d_end = proj < 0.0 ? -proj : (proj > len ? proj - len : 0.0);
+        d = max(perp - thick * 0.5, d_end);
+        cov = clamp(0.5 - d, 0.0, 1.0);
+        cov > 0.005 ? (
+          gfx_set(cr, cg, cb, cov * alpha);
+          gfx_rect(px, py, 1, 1);
+        );
+        px += 1;
+      );
+      py += 1;
+    );
+  );
+);
+
+function sdf_tapered_needle(x1, y1, x2, y2, w1, w2, softness, cr, cg, cb, alpha, max_w, max_h) local(
+  vx, vy, len, tx, ty, inv_vy, hw_x, y_start, y_end, py, x_hit, x_start, x_end, px,
+  rx, ry, proj, u, hw, perp, d_end, d, cov
+) (
+  vx = x2 - x1;
+  vy = y2 - y1;
+  len = sqrt(vx * vx + vy * vy);
+  len > 0.001 && abs(vy) > 0.001 ? (
+    tx = vx / len;
+    ty = vy / len;
+    inv_vy = 1.0 / vy;
+    hw_x = (max(w1, w2) * 0.5 + softness + 2.0) / max(0.25, abs(ty));
+    y_start = max(0, floor(min(y1, y2) - max(w1, w2) * 0.5 - softness - 2.0));
+    y_end = min(max_h - 1, ceil(max(y1, y2) + max(w1, w2) * 0.5 + softness + 2.0));
+    py = y_start;
+    loop(max(0, y_end - y_start + 1),
+      x_hit = x1 + ((py + 0.5 - y1) * inv_vy) * vx;
+      x_start = max(0, floor(x_hit - hw_x));
+      x_end = min(max_w - 1, ceil(x_hit + hw_x));
+      px = x_start;
+      loop(max(0, x_end - x_start + 1),
+        rx = (px + 0.5) - x1;
+        ry = (py + 0.5) - y1;
+        proj = rx * tx + ry * ty;
+        u = clamp(proj / len, 0.0, 1.0);
+        hw = 0.5 * (w1 + (w2 - w1) * u);
+        perp = abs(-rx * ty + ry * tx);
+        d_end = proj < 0.0 ? -proj : (proj > len ? proj - len : 0.0);
+        d = max(perp - hw, d_end);
+        cov = clamp(0.5 - d / softness, 0.0, 1.0);
+        cov > 0.005 ? (
+          gfx_set(cr, cg, cb, cov * alpha);
+          gfx_rect(px, py, 1, 1);
+        );
+        px += 1;
+      );
+      py += 1;
+    );
+  );
+);
+
+function draw_neve_vu_bezel(vx_des, vy_des, s_vu)
+  local(vx, vy, vw, vh) (
+  vx = sx(vx_des);
+  vy = sy(vy_des);
+  vw = 168.0 * s_vu;
+  vh = 130.0 * s_vu;
+
+  // Outer drop shadow
+  gfx_set(0.02, 0.025, 0.03, 0.80);
+  gfx_rect(vx + 2.5 * s_vu, vy + 4.0 * s_vu, vw + 2.5 * s_vu, vh + 2.5 * s_vu);
+
+  // Dark Bakelite housing gradient
+  gfx_gradrect(vx, vy, vw, vh,
+    0.16, 0.17, 0.18, 1.0,
+    -0.02 / vw, -0.02 / vw, -0.02 / vw, 0.0,
+    -0.05 / vh, -0.05 / vh, -0.05 / vh, 0.0);
+
+  // Subtle top highlight & dark edge bevels
+  gfx_set(0.32, 0.34, 0.36, 0.65);
+  gfx_rect(vx, vy, vw, 1.6 * s_vu);
+  gfx_set(0.03, 0.035, 0.04, 0.95);
+  gfx_rect(vx, vy + vh - 2.0 * s_vu, vw, 2.0 * s_vu);
+  gfx_rect(vx, vy, 1.6 * s_vu, vh);
+  gfx_rect(vx + vw - 1.6 * s_vu, vy, 1.6 * s_vu, vh);
+
+  // 4 bezel corner Phillips screws
+  draw_phillips_screw_px(vx + 7.5 * s_vu,      vy + 7.5 * s_vu,      3.2 * s_vu,  0.42, s_vu);
+  draw_phillips_screw_px(vx + vw - 7.5 * s_vu, vy + 7.5 * s_vu,      3.2 * s_vu, -0.52, s_vu);
+  draw_phillips_screw_px(vx + 7.5 * s_vu,      vy + vh - 7.5 * s_vu, 3.2 * s_vu, -0.31, s_vu);
+  draw_phillips_screw_px(vx + vw - 7.5 * s_vu, vy + vh - 7.5 * s_vu, 3.2 * s_vu,  0.64, s_vu);
+
+  // Recessed dark window border
+  gfx_set(0.04, 0.045, 0.05, 1.0);
+  gfx_rect(vx + 12.5 * s_vu, vy + 16.5 * s_vu, vw - 25.0 * s_vu, vh - 45.0 * s_vu);
+
+  // Bottom zeroing trim screw (machined countersink + dark satin screw head + recessed slot)
+  gfx_set(0.03, 0.032, 0.036, 0.96);
+  gfx_circle(vx + vw * 0.5, vy + vh - 14.5 * s_vu, 6.2 * s_vu, 1, 1);
+  gfx_set(0.15, 0.16, 0.17, 1.0);
+  gfx_circle(vx + vw * 0.5, vy + vh - 14.5 * s_vu, 4.7 * s_vu, 1, 1);
+  gfx_set(0.28, 0.30, 0.32, 0.85);
+  gfx_circle(vx + vw * 0.5 - 0.6 * s_vu, vy + vh - 14.5 * s_vu - 0.6 * s_vu, 3.4 * s_vu, 1, 1);
+  gfx_set(0.19, 0.20, 0.21, 1.0);
+  gfx_circle(vx + vw * 0.5 + 0.3 * s_vu, vy + vh - 14.5 * s_vu + 0.3 * s_vu, 2.7 * s_vu, 1, 1);
+  sdf_line(vx + vw * 0.5 - 2.9 * s_vu, vy + vh - 17.4 * s_vu,
+           vx + vw * 0.5 + 2.9 * s_vu, vy + vh - 11.6 * s_vu, 1.35 * s_vu, 0.03, 0.03, 0.035, 0.98, gfx_w, gfx_h);
+);
+
+// Build Neve 33609-grade VU Meter Face Cache (with Stuber A800 VU scale)
+function build_vu_face_cache(buf_id, iw, ih, s_vu, lit, label_str)
+  local(i, t, rad_g, alp, d2r, piv_x, piv_y, r_arc, lbl_r, ang, tw, th) (
+  gfx_setimgdim(buf_id, iw, ih);
+  gfx_dest = buf_id;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+
+  lit > 0.5 ? (
+    gfx_set(0.84, 0.78, 0.58, 1.0);
+    gfx_rect(0, 0, iw, ih);
+    // Smooth progressive incandescent lamp illumination (zero hard rings)
+    gfx_mode = 1;
+    i = 0;
+    loop(28,
+      t = i / 27.0;
+      rad_g = (115.0 - t * 96.0) * s_vu;
+      alp = 0.002 + 0.022 * t * t;
+      gfx_set(0.24, 0.21, 0.13, alp);
+      gfx_circle(iw * 0.5, ih * 0.76, rad_g, 1, 1);
+      i += 1;
+    );
+    gfx_mode = 0;
+  ) : (
+    gfx_gradrect(0, 0, iw, ih,
+      0.44, 0.41, 0.35, 1.0,
+      0.0, 0.0, 0.0, 0.0,
+      -0.05 / ih, -0.05 / ih, -0.05 / ih, 0.0);
+  );
+
+  // Recessed shadows
+  gfx_gradrect(0, 0, iw, 10 * s_vu,
+    0.08, 0.07, 0.05, 0.32, 0,0,0,0, 0,0,0, -0.32 / max(1, 10 * s_vu));
+  gfx_gradrect(0, 0, 7 * s_vu, ih,
+    0.08, 0.07, 0.05, 0.18, 0,0,0, -0.18 / max(1, 7 * s_vu), 0,0,0,0);
+  gfx_gradrect(iw - 7 * s_vu, 0, 7 * s_vu, ih,
+    0.08, 0.07, 0.05, 0.0, 0,0,0, 0.18 / max(1, 7 * s_vu), 0,0,0,0);
+
+  // Meter Labels
+  gfx_setfont(8, "Arial", max(6, floor(8.0 * s_vu)), 'B');
+  gfx_set(0.14, 0.13, 0.10, lit > 0.5 ? 0.94 : 0.65);
+  gfx_measurestr(label_str, tw, th);
+  gfx_x = iw * 0.5 - tw * 0.5;
+  gfx_y = ih * 0.71 - th * 0.5;
+  gfx_drawstr(label_str);
+
+  gfx_setfont(9, "Arial", max(5, floor(5.6 * s_vu)), 'B');
+  gfx_set(0.18, 0.16, 0.12, lit > 0.5 ? 0.78 : 0.55);
+  gfx_measurestr("STUBER A800 / BTONE", tw, th);
+  gfx_x = iw * 0.5 - tw * 0.5;
+  gfx_y = ih * 0.87 - th * 0.5;
+  gfx_drawstr("STUBER A800 / BTONE");
+
+  // Exact SDF VU Arc (-42 deg = -20 VU ... +14 deg = 0 VU ... +42 deg = +3 VU)
+  d2r = $pi / 180.0;
+  piv_x = iw * 0.5;
+  piv_y = ih + 30 * s_vu;
+  r_arc = 84 * s_vu;
+  lbl_r = r_arc + 9.5 * s_vu;
+
+  sdf_arc(piv_x, piv_y, r_arc, -42.0 * d2r, 14.0 * d2r, 1.75 * s_vu, 0.12, 0.11, 0.09, 0.96, iw, ih);
+  sdf_arc(piv_x, piv_y, r_arc + 0.35 * s_vu, 14.0 * d2r, 42.0 * d2r, 2.5 * s_vu, 0.72, 0.14, 0.11, 0.98, iw, ih);
+  sdf_arc(piv_x, piv_y, r_arc - 6.0 * s_vu, -42.0 * d2r, 14.0 * d2r, 0.85 * s_vu, 0.18, 0.16, 0.12, 0.45, iw, ih);
+
+  // Ticks & Scale Numbers
+  gfx_setfont(10, "Arial", max(5, floor(6.8 * s_vu)), 'B');
+  ang = -42.0 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+4.4*s_vu), piv_y-cos(ang)*(r_arc+4.4*s_vu), 1.2*s_vu, 0.13,0.12,0.10,0.96, iw, ih);
+  gfx_set(0.13,0.12,0.10,0.96); gfx_measurestr("-20", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("-20");
+
+  ang = -35.0 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+2.8*s_vu), piv_y-cos(ang)*(r_arc+2.8*s_vu), 0.95*s_vu, 0.13,0.12,0.10,0.85, iw, ih);
+
+  ang = -28.0 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+4.0*s_vu), piv_y-cos(ang)*(r_arc+4.0*s_vu), 1.15*s_vu, 0.13,0.12,0.10,0.96, iw, ih);
+  gfx_set(0.13,0.12,0.10,0.96); gfx_measurestr("-10", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("-10");
+
+  ang = -16.0 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+4.0*s_vu), piv_y-cos(ang)*(r_arc+4.0*s_vu), 1.15*s_vu, 0.13,0.12,0.10,0.96, iw, ih);
+  gfx_set(0.13,0.12,0.10,0.96); gfx_measurestr("-7", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("-7");
+
+  ang = -9.5 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+2.8*s_vu), piv_y-cos(ang)*(r_arc+2.8*s_vu), 0.95*s_vu, 0.13,0.12,0.10,0.85, iw, ih);
+
+  ang = -3.0 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+4.0*s_vu), piv_y-cos(ang)*(r_arc+4.0*s_vu), 1.15*s_vu, 0.13,0.12,0.10,0.96, iw, ih);
+  gfx_set(0.13,0.12,0.10,0.96); gfx_measurestr("-3", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("-3");
+
+  ang = 5.5 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+2.8*s_vu), piv_y-cos(ang)*(r_arc+2.8*s_vu), 0.95*s_vu, 0.13,0.12,0.10,0.85, iw, ih);
+
+  ang = 14.0 * d2r; sdf_line(piv_x+sin(ang)*r_arc, piv_y-cos(ang)*r_arc, piv_x+sin(ang)*(r_arc+4.4*s_vu), piv_y-cos(ang)*(r_arc+4.4*s_vu), 1.3*s_vu, 0.13,0.12,0.10,0.98, iw, ih);
+  gfx_set(0.13,0.12,0.10,0.98); gfx_measurestr("0", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("0");
+
+  // Red overload ticks (+1, +2, +3)
+  ang = 24.0 * d2r; sdf_line(piv_x+sin(ang)*(r_arc-0.5*s_vu), piv_y-cos(ang)*(r_arc-0.5*s_vu), piv_x+sin(ang)*(r_arc+4.2*s_vu), piv_y-cos(ang)*(r_arc+4.2*s_vu), 1.3*s_vu, 0.72,0.14,0.11,0.98, iw, ih);
+  gfx_set(0.72,0.14,0.11,0.98); gfx_measurestr("+1", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("+1");
+
+  ang = 33.0 * d2r; sdf_line(piv_x+sin(ang)*(r_arc-0.5*s_vu), piv_y-cos(ang)*(r_arc-0.5*s_vu), piv_x+sin(ang)*(r_arc+4.2*s_vu), piv_y-cos(ang)*(r_arc+4.2*s_vu), 1.3*s_vu, 0.72,0.14,0.11,0.98, iw, ih);
+  gfx_set(0.72,0.14,0.11,0.98); gfx_measurestr("+2", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("+2");
+
+  ang = 42.0 * d2r; sdf_line(piv_x+sin(ang)*(r_arc-0.5*s_vu), piv_y-cos(ang)*(r_arc-0.5*s_vu), piv_x+sin(ang)*(r_arc+4.4*s_vu), piv_y-cos(ang)*(r_arc+4.4*s_vu), 1.4*s_vu, 0.72,0.14,0.11,0.98, iw, ih);
+  gfx_set(0.72,0.14,0.11,0.98); gfx_measurestr("+3", tw, th); gfx_x=piv_x+sin(ang)*lbl_r-tw*0.5; gfx_y=piv_y-cos(ang)*lbl_r-th*0.5; gfx_drawstr("+3");
+
+  // Subtle diagonal glass reflection
+  gfx_set(1.0, 1.0, 0.98, 0.06);
+  gfx_triangle(0, 0, iw * 0.65, 0, 0, ih * 0.72);
+
+  gfx_dest = -1;
+);
+
+// Convert VU signal to needle angle (-42 deg = resting -20 VU -> +14 deg = 0 VU -> +42 deg = +3 VU)
+function vu_to_angle(vu_val) local(cal_ref, db, deg) (
+  cal_ref = vu_cal_mode ? -14.0 : -18.0;
+  db = lin2db(max(vu_val, 0.00001)) - cal_ref;
+  db = clamp(db, -20.0, 3.0);
+  db <= -10.0 ? (
+    deg = -42.0 + ((db + 20.0) / 10.0) * 14.0;
+  ) : db <= -3.0 ? (
+    deg = -28.0 + ((db + 10.0) / 7.0) * 25.0;
+  ) : db <= 0.0 ? (
+    deg = -3.0 + ((db + 3.0) / 3.0) * 17.0;
+  ) : (
+    deg = 14.0 + (db / 3.0) * 28.0;
+  );
+  deg * ($pi / 180.0);
+);
+
+// Draw Neve-style VU Meter Needle & Glass Window into screen
+function draw_studer_vu_meter(vx_des, vy_des, s_vu, vu_val, lit, face_buf_id)
+  local(wx, wy, ww, wh, iw, ih, piv_x, piv_y, r_arc, ang, nx, ny, n_len, tip_x, tip_y,
+        cal_ref, db, p_glow, i, t, rg, alp) (
+  wx = floor(sx(vx_des) + 14.0 * s_vu);
+  wy = floor(sy(vy_des) + 18.0 * s_vu);
+  ww = max(16, ceil(140.0 * s_vu));
+  wh = max(16, ceil(82.0 * s_vu));
+  iw = ww;
+  ih = wh;
+
+  // Composite onto scratch buffer 4
+  gfx_dest = 4;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+  gfx_x = 0;
+  gfx_y = 0;
+  gfx_blit(face_buf_id, 1, 0);
+
+  // Smooth progressive red peak glow inside meter window when signal > 0 VU
+  lit > 0.5 ? (
+    cal_ref = vu_cal_mode ? -14.0 : -18.0;
+    db = lin2db(max(vu_val, 0.00001)) - cal_ref;
+    db > 0.0 ? (
+      p_glow = clamp(db / 3.0, 0.0, 1.0);
+      gfx_mode = 1;
+      i = 0;
+      loop(20,
+        t = i / 19.0;
+        rg = (38.0 - t * 30.0) * s_vu;
+        alp = p_glow * (0.002 + 0.024 * t * t);
+        gfx_set(0.95, 0.25, 0.12, alp);
+        gfx_circle(iw * 0.78, ih * 0.34, rg, 1, 1);
+        i += 1;
+      );
+      gfx_mode = 0;
+    );
+  );
+
+  piv_x = iw * 0.5;
+  piv_y = ih + 30 * s_vu;
+  r_arc = 84 * s_vu;
+  ang = lit > 0.5 ? vu_to_angle(vu_val) : (-42.0 * ($pi / 180.0));
+  nx = sin(ang);
+  ny = -cos(ang);
+  n_len = r_arc + 3.0 * s_vu;
+  tip_x = piv_x + nx * n_len;
+  tip_y = piv_y + ny * n_len;
+
+  sdf_tapered_needle(piv_x + 2.2 * s_vu, piv_y + 2.8 * s_vu, tip_x + 2.2 * s_vu, tip_y + 2.8 * s_vu,
+                     3.2 * s_vu, 1.4 * s_vu, 1.8 * s_vu, 0.14, 0.12, 0.08, 0.24, iw, ih);
+  sdf_tapered_needle(piv_x, piv_y, tip_x, tip_y,
+                     2.4 * s_vu, 0.9 * s_vu, 1.0, 0.13, 0.12, 0.10, 0.98, iw, ih);
+
+  gfx_dest = -1;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+  gfx_x = wx;
+  gfx_y = wy;
+  gfx_blit(4, 1, 0);
+
+  // Crisp inner glass frame bevel
+  gfx_set(0.04, 0.04, 0.045, 0.95);
+  gfx_rect(wx - 1.5 * s_vu, wy - 1.5 * s_vu, ww + 3.0 * s_vu, 1.8 * s_vu);
+  gfx_rect(wx - 1.5 * s_vu, wy - 1.5 * s_vu, 1.8 * s_vu, wh + 3.0 * s_vu);
+  gfx_rect(wx + ww - 0.3 * s_vu, wy - 1.5 * s_vu, 1.8 * s_vu, wh + 3.0 * s_vu);
+  gfx_set(0.24, 0.25, 0.26, 1.0);
+  gfx_rect(wx, wy + wh - 1.5 * s_vu, ww, 1.8 * s_vu);
+);
+
+// Build Machined SDF Power Switch Button Sprite (Buffer 5)
+function build_power_btn_cache(pw_sz, s_btn, is_on, is_hov)
+  local(cx, cy, ix, iy, dx, dy, r, r_out, u, ldot, shade, cov, aa, cr, cg, cb, ic_r, ic_g, ic_b) (
+  gfx_setimgdim(5, pw_sz, pw_sz);
+  gfx_dest = 5;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+
+  // Background copy from static header behind button (at 1054, 35)
+  gfx_x = 0; gfx_y = 0;
+  gfx_blit(1, 1, 0, floor(sx(1054) - pw_sz * 0.5), floor(sy(35) - pw_sz * 0.5), pw_sz, pw_sz, 0, 0, pw_sz, pw_sz);
+
+  cx = pw_sz * 0.5;
+  cy = pw_sz * 0.5;
+  r_out = 13.0 * s_btn;
+
+  // Per-pixel SDF machined circular button housing + cap
+  iy = 0;
+  loop(pw_sz,
+    dy = (iy + 0.5) - cy;
+    ix = 0;
+    loop(pw_sz,
+      dx = (ix + 0.5) - cx;
+      r = sqrt(dx * dx + dy * dy);
+      u = r / r_out;
+
+      u <= 1.18 ? (
+        ldot = r > 0.001 ? ((dx / r) * (-0.55) + (dy / r) * (-0.835)) : 0.0;
+
+        // Soft drop shadow
+        u > 0.96 ? (
+          aa = 1.0 - sstep(0.96, 1.18, sqrt((dx - 0.5*s_btn)*(dx - 0.5*s_btn) + (dy - 1.2*s_btn)*(dy - 1.2*s_btn)) / r_out);
+          aa > 0.004 ? (
+            gfx_set(0.02, 0.02, 0.02, 0.55 * aa * aa);
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+
+        u <= 1.02 ? (
+          cov = clamp(r_out + 0.55 - r, 0.0, 1.0);
+          cov > 0.004 ? (
+            // Outer machined steel bezel (0.82..1.00)
+            shade = clamp(0.42 + 0.38 * ldot + (is_hov ? 0.14 : 0.0), 0.12, 0.92);
+            is_on ? (
+              cr = shade * 0.58 + 0.06; cg = shade * 0.54 + 0.05; cb = shade * 0.46 + 0.03;
+            ) : (
+              cr = shade * 0.48; cg = shade * 0.48; cb = shade * 0.47;
+            );
+
+            // Recessed dark bezel groove (0.74..0.83)
+            u < 0.835 ? (
+              aa = clamp((0.835 - u) * r_out + 0.55, 0.0, 1.0);
+              cr = cr * (1.0 - aa) + 0.055 * aa;
+              cg = cg * (1.0 - aa) + 0.055 * aa;
+              cb = cb * (1.0 - aa) + 0.052 * aa;
+            );
+
+            // Inner anodized push-cap (0..0.75)
+            u < 0.76 ? (
+              aa = clamp((0.75 - u) * r_out + 0.55, 0.0, 1.0);
+              shade = clamp(0.5 + 0.5 * ((-dx / r_out) * 0.55 + (-dy / r_out) * 0.835), 0.0, 1.0);
+              // Concave finger dish shading (darker top-left, lit bottom-right)
+              is_on ? (
+                // Subtle warm amber internal glow from center outward
+                cr = cr * (1.0 - aa) + (0.14 + 0.07 * shade + 0.09 * (1.0 - u / 0.75)) * aa;
+                cg = cg * (1.0 - aa) + (0.12 + 0.06 * shade + 0.06 * (1.0 - u / 0.75)) * aa;
+                cb = cb * (1.0 - aa) + (0.09 + 0.04 * shade + 0.02 * (1.0 - u / 0.75)) * aa;
+              ) : (
+                cr = cr * (1.0 - aa) + (0.13 + 0.08 * shade) * aa;
+                cg = cg * (1.0 - aa) + (0.13 + 0.08 * shade) * aa;
+                cb = cb * (1.0 - aa) + (0.125 + 0.075 * shade) * aa;
+              );
+              // Crisp inner cap rim bevel
+              u > 0.67 ? (
+                cr *= 0.82; cg *= 0.82; cb *= 0.82;
+              );
+            );
+
+            gfx_set(cr, cg, cb, cov);
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+
+  // Crisp SDF-antialiased Power Glyph centered inside push-cap
+  is_on ? (
+    ic_r = 0.98; ic_g = 0.76; ic_b = 0.38;
+  ) : (
+    ic_r = is_hov ? 0.66 : 0.50;
+    ic_g = is_hov ? 0.64 : 0.49;
+    ic_b = is_hov ? 0.60 : 0.46;
+  );
+  sdf_circle_arc(cx, cy + 0.4 * s_btn, 4.9 * s_btn, 0.56, 1.48 * s_btn, ic_r, ic_g, ic_b, 0.98, pw_sz, pw_sz);
+  sdf_line(cx, cy - 5.9 * s_btn, cx, cy - 0.8 * s_btn, 1.48 * s_btn, ic_r, ic_g, ic_b, 0.98, pw_sz, pw_sz);
+
+  gfx_dest = -1;
+);
+
+// Draw Head Block Static Schematic (ERASE / RECORD / REPRO)
+function draw_head_block()
+  local(hx, hy, hw, hh, ang, cx, cy, c_a, s_a, x1, y1, x2, y2, x3, y3, x4, y4) (
+  hx = 442; hy = 264; hw = 236; hh = 140;
+  // Subtle recessed dark-slate plate
+  col255(20, 31, 38, 0.85);
+  fill_roundrect(hx, hy, hw, hh, 12);
+  col255(94, 108, 116, 0.45);
+  stroke_roundrect(hx, hy, hw, hh, 12);
+
+  // 4 machined Phillips corner screws on head block plate
+  draw_phillips_screw_px(sx(hx + 12),      sy(hy + 12),      sw(4.5),  0.35, sc);
+  draw_phillips_screw_px(sx(hx + hw - 12), sy(hy + 12),      sw(4.5), -0.45, sc);
+  draw_phillips_screw_px(sx(hx + 12),      sy(hy + hh - 12), sw(4.5), -0.25, sc);
+  draw_phillips_screw_px(sx(hx + hw - 12), sy(hy + hh - 12), sw(4.5),  0.58, sc);
+
+  // Head Labels
+  col255(198, 202, 200, 0.85);
+  draw_text_c("ERASE",  498, 286, 4);
+  draw_text_c("RECORD", 560, 294, 4);
+  draw_text_c("REPRO",  622, 286, 4);
+
+  // Directional arrows between heads
+  col255(150, 162, 168, 0.65);
+  draw_line_s(524, 336, 536, 336);
+  draw_line_s(532, 332, 536, 336);
+  draw_line_s(532, 340, 536, 336);
+
+  draw_line_s(584, 336, 596, 336);
+  draw_line_s(592, 332, 596, 336);
+  draw_line_s(592, 340, 596, 336);
+
+  // ERASE Head (tilted +0.20 rad)
+  cx = 498; cy = 338; ang = 0.20;
+  col255(30, 42, 50, 0.9);
+  fill_roundrect(cx - 14, cy - 22, 28, 44, 5);
+  col255(138, 152, 160, 0.72);
+  c_a = cos(ang); s_a = sin(ang);
+  x1 = cx + (-15)*c_a - (-22)*s_a; y1 = cy + (-15)*s_a + (-22)*c_a;
+  x2 = cx + (15)*c_a  - (-22)*s_a; y2 = cy + (15)*s_a  + (-22)*c_a;
+  x3 = cx + (15)*c_a  - (22)*s_a;  y3 = cy + (15)*s_a  + (22)*c_a;
+  x4 = cx + (-15)*c_a - (22)*s_a;  y4 = cy + (-15)*s_a + (22)*c_a;
+  draw_line_s(x1,y1, x2,y2); draw_line_s(x2,y2, x3,y3);
+  draw_line_s(x3,y3, x4,y4); draw_line_s(x4,y4, x1,y1);
+  draw_line_s(cx - (-20)*s_a, cy + (-20)*c_a, cx - (20)*s_a, cy + (20)*c_a);
+  col255(138, 152, 160, 0.35);
+  draw_line_s(cx + (-9)*c_a - (-16)*s_a, cy + (-9)*s_a + (-16)*c_a, cx + (9)*c_a - (-16)*s_a, cy + (9)*s_a + (-16)*c_a);
+  draw_line_s(cx + (-9)*c_a - (16)*s_a,  cy + (-9)*s_a + (16)*c_a,  cx + (9)*c_a - (16)*s_a,  cy + (9)*s_a + (16)*c_a);
+
+  // RECORD Head (center, vertical)
+  cx = 560; cy = 342;
+  col255(30, 42, 50, 0.9);
+  fill_roundrect(cx - 15, cy - 23, 30, 46, 5);
+  col255(150, 164, 172, 0.8);
+  stroke_roundrect(cx - 15, cy - 23, 30, 46, 5);
+  col255(150, 164, 172, 0.45);
+  stroke_roundrect(cx - 9, cy - 17, 18, 34, 2);
+  draw_line_s(cx, cy - 23, cx, cy + 23);
+
+  // REPRO Head (tilted -0.20 rad)
+  cx = 622; cy = 338; ang = -0.20;
+  col255(30, 42, 50, 0.9);
+  fill_roundrect(cx - 14, cy - 22, 28, 44, 5);
+  col255(138, 152, 160, 0.72);
+  c_a = cos(ang); s_a = sin(ang);
+  x1 = cx + (-15)*c_a - (-22)*s_a; y1 = cy + (-15)*s_a + (-22)*c_a;
+  x2 = cx + (15)*c_a  - (-22)*s_a; y2 = cy + (15)*s_a  + (-22)*c_a;
+  x3 = cx + (15)*c_a  - (22)*s_a;  y3 = cy + (15)*s_a  + (22)*c_a;
+  x4 = cx + (-15)*c_a - (22)*s_a;  y4 = cy + (-15)*s_a + (22)*c_a;
+  draw_line_s(x1,y1, x2,y2); draw_line_s(x2,y2, x3,y3);
+  draw_line_s(x3,y3, x4,y4); draw_line_s(x4,y4, x1,y1);
+  draw_line_s(cx - (-20)*s_a, cy + (-20)*c_a, cx - (20)*s_a, cy + (20)*c_a);
+  col255(138, 152, 160, 0.35);
+  draw_line_s(cx + (-9)*c_a - (-16)*s_a, cy + (-9)*s_a + (-16)*c_a, cx + (9)*c_a - (-16)*s_a, cy + (9)*s_a + (-16)*c_a);
+  draw_line_s(cx + (-9)*c_a - (16)*s_a,  cy + (-9)*s_a + (16)*c_a,  cx + (9)*c_a - (16)*s_a,  cy + (9)*s_a + (16)*c_a);
+
+  // Subtle etched dashed guide lines below heads
+  col255(120, 134, 142, 0.35);
+  draw_line_s(472, 384, 518, 392);
+  draw_line_s(534, 393, 586, 393);
+  draw_line_s(602, 392, 648, 384);
+);
+
+// Draw static chassis, ears, recessed transport bay, rollers, VU scales, knob tick rings into offscreen buffer 1
+function rebuild_static_layer()
+  local(y_scan, k, kx, ky, ki, kang, r1, r2, is_zero_tick) (
+  gfx_setimgdim(1, gfx_w, gfx_h);
+  gfx_dest = 1;
+  col(0.06, 0.06, 0.06, 1.0);
+  gfx_rect(0, 0, gfx_w, gfx_h, 1);
+
+  // Fonts initialization (scaled cleanly)
+  gfx_setfont(1, "Arial", max(10, floor(26 * sc)), 'B'); // BTONE
+  gfx_setfont(2, "Arial", max(8,  floor(12 * sc)), 'B'); // STUBER A800 / Knob titles
+  gfx_setfont(3, "Arial", max(7,  floor(10 * sc)), 0);   // Subtitles / labels
+  gfx_setfont(4, "Arial", max(7,  floor(11 * sc)), 'B'); // Preset / Transport labels
+  gfx_setfont(5, "Arial", max(7,  floor(11 * sc)), 'B'); // VU L / R
+  gfx_setfont(6, "Arial", max(6,  floor(8.5 * sc)), 0);  // VU Scale numbers
+  gfx_setfont(7, "Arial", max(6,  floor(9 * sc)), 0);    // Knob sub-captions
+
+  // 1. Main Rack Chassis & Ears
+  gfx_gradrect(sx(0), sy(0), sw(38), sw(BASE_H), 0.17, 0.17, 0.16, 1.0, 0.0005 / sc, 0.0005 / sc, 0.0004 / sc, 0, -0.00008 / sc, -0.00008 / sc, -0.00008 / sc, 0);
+  gfx_gradrect(sx(1082), sy(0), sw(38), sw(BASE_H), 0.19, 0.19, 0.18, 1.0, -0.0005 / sc, -0.0005 / sc, -0.0004 / sc, 0, -0.00008 / sc, -0.00008 / sc, -0.00008 / sc, 0);
+  gfx_gradrect(sx(38), sy(0), sw(1044), sw(BASE_H), 0.21, 0.21, 0.195, 1.0, 0, 0, 0, 0, -0.00011 / sc, -0.00011 / sc, -0.00010 / sc, 0);
+
+  // Subtle horizontal brushed-aluminum micro-lines across chassis
+  y_scan = 4;
+  loop(155,
+    col255(255, 250, 235, ((y_scan * 17) % 5) * 0.004);
+    draw_line_s(38, y_scan, 1082, y_scan);
+    y_scan += 4;
+  );
+
+  // Vertical bevel grooves separating rack ears
+  col255(12, 12, 11, 0.95);
+  draw_line_s(38, 0, 38, BASE_H);
+  draw_line_s(1082, 0, 1082, BASE_H);
+  col255(84, 82, 76, 0.45);
+  draw_line_s(39, 0, 39, BASE_H);
+  draw_line_s(1081, 0, 1081, BASE_H);
+
+  // 4 Machined Rack Mounting Bolts
+  draw_rack_screw(19, 36, 0.42);
+  draw_rack_screw(19, 594, -0.55);
+  draw_rack_screw(1101, 36, 1.15);
+  draw_rack_screw(1101, 594, -0.28);
+
+  // 2. Top Header Bar Divider Groove
+  col255(14, 14, 13, 0.9);
+  draw_line_s(38, 69, 1082, 69);
+  col255(88, 86, 80, 0.4);
+  draw_line_s(38, 70, 1082, 70);
+
+  // Brand Lockup
+  col255(204, 162, 102, 1.0);
+  draw_text_l("BTONE", 58, 35, 1);
+  col255(218, 214, 206, 0.95);
+  draw_text_l("STUBER A800 EMULATION", 168, 27, 2);
+  col255(140, 138, 132, 0.95);
+  draw_text_l("VINTAGE TAPE DECK", 168, 43, 3);
+
+  // Formula Brackets & Labels
+  col255(150, 148, 142, 0.85);
+  draw_text_c("[  456  |  900  |  GP9  ]", 795, 44, 3);
+
+  // Tape Speed Labels
+  col255(190, 188, 182, 0.9);
+  draw_text_c("TAPE SPEED", 936, 20, 3);
+  col255(155, 153, 148, 0.9);
+  draw_text_c("[ 15 IPS", 884, 42, 3);
+  draw_text_c("30 IPS ]", 988, 42, 3);
+
+  // 3. Recessed Transport Bay
+  col255(10, 10, 10, 0.95);
+  fill_roundrect(52, 78, 1016, 376, 11);
+  col255(90, 88, 82, 0.55);
+  stroke_roundrect(52, 78, 1016, 376, 11);
+
+  gfx_gradrect(
+    sx(56), sy(82), sw(1008), sw(368),
+    0.085, 0.125, 0.155, 1.0,
+    0, 0, 0, 0,
+    0.00012 / sc, 0.00016 / sc, 0.00019 / sc, 0.0
+  );
+  col255(6, 10, 14, 0.75);
+  gfx_rect(sx(56), sy(82), sw(1008), sw(7), 1);
+  col255(58, 70, 78, 0.35);
+  stroke_roundrect(56, 82, 1008, 368, 8);
+
+  // Reel Labels
+  col255(184, 188, 188, 0.85);
+  draw_text_l("SUPPLY",  346, 110, 3);
+  draw_text_l("REEL",    346, 122, 3);
+  draw_text_r("TAKE-UP", 774, 110, 3);
+  draw_text_r("REEL",    774, 122, 3);
+
+  // Dual Neve-style VU Meter Bakelite Housings
+  s_vu = (142.0 / 168.0) * sc;
+  draw_neve_vu_bezel(408, 122, s_vu);
+  draw_neve_vu_bezel(570, 122, s_vu);
+
+  // Center Head Block Assembly (ERASE / RECORD / REPRO)
+  draw_head_block();
+
+  // 4. Static Knob Tick Rings & Captions (6 knobs)
+  k = 0;
+  loop(6,
+    kx = 152 + k * 163;
+    ky = 516;
+    ki = 0;
+    loop(25,
+      kang = -2.35619 + (ki / 24.0) * 4.71238;
+      is_zero_tick = (k == 0 && ki == 10) || (k == 1 && ki == 12) || (k == 2 && ki == 12) ||
+                     (k == 3 && ki == 0)  || (k == 4 && ki == 0)  || (k == 5 && ki == 12);
+      r1 = 33.5;
+      r2 = (ki % 4 == 0 || is_zero_tick) ? 40.5 : 37.5;
+      is_zero_tick ? col255(225, 198, 145, 0.9) : col255(155, 152, 144, (ki % 4 == 0) ? 0.78 : 0.45);
+      draw_line_s(kx + sin(kang)*r1, ky - cos(kang)*r1, kx + sin(kang)*r2, ky - cos(kang)*r2);
+      ki += 1;
+    );
+
+    k == 0 ? (
+      draw_text_c("INPUT DRIVE", kx, 469, 2);
+      col255(145, 143, 138, 0.9);
+      draw_text_c("0", kx - 6, 480, 6);
+      draw_text_r("-12", kx - 26, 549, 6);
+      draw_text_l("+18 dB", kx + 26, 549, 6);
+      draw_text_c("DRIVE / SATURATION", kx, 562, 7);
+    ) : k == 1 ? (
+      draw_text_c("BIAS", kx, 469, 2);
+      col255(145, 143, 138, 0.9);
+      draw_text_r("-", kx - 30, 549, 6);
+      draw_text_l("%", kx + 30, 549, 6);
+      draw_text_c("UNDER / OVER", kx, 562, 7);
+    ) : k == 2 ? (
+      draw_text_c("HF CAL", kx, 469, 2);
+      col255(145, 143, 138, 0.9);
+      draw_text_c("0", kx, 480, 6);
+      draw_text_r("-6", kx - 28, 549, 6);
+      draw_text_l("+6 dB", kx + 26, 549, 6);
+      draw_text_c("TREBLE / EQ", kx, 562, 7);
+    ) : k == 3 ? (
+      draw_text_c("LOW BUMP", kx, 469, 2);
+      col255(145, 143, 138, 0.9);
+      draw_text_r("0", kx - 30, 549, 6);
+      draw_text_l("+6 dB", kx + 26, 549, 6);
+      draw_text_c("HEAD RESONANCE", kx, 562, 7);
+    ) : k == 4 ? (
+      draw_text_c("WOW & FLUTTER", kx, 469, 2);
+      col255(145, 143, 138, 0.9);
+      draw_text_r("0", kx - 30, 549, 6);
+      draw_text_l("100%", kx + 26, 549, 6);
+      draw_text_c("MECHANICAL MODULATION", kx, 562, 7);
+    ) : (
+      draw_text_c("OUTPUT", kx, 469, 2);
+      col255(145, 143, 138, 0.9);
+      draw_text_c("0", kx, 480, 6);
+      draw_text_r("-18", kx - 26, 549, 6);
+      draw_text_l("+18 dB", kx + 26, 549, 6);
+      draw_text_c("GAIN TRIM", kx, 562, 7);
+    );
+    k += 1;
+  );
+
+  // Bottom Switch Labels
+  col255(212, 208, 200, 0.95);
+  draw_text_c("BYPASS",    315, 580, 2);
+  draw_text_c("MONITOR",   560, 580, 2);
+  draw_text_c("AUTO GAIN", 804, 580, 2);
+  col255(160, 158, 152, 0.9);
+  draw_text_r("INPUT", 536, 600, 3);
+  draw_text_l("TAPE",  584, 600, 3);
+
+  gfx_dest = -1;
+  cached_w = gfx_w;
+  cached_h = gfx_h;
+  need_static_rebuild = 0;
+  pwr_buf_w = -1;
+  knob_cached_w = -1;
+);
+
+// Draw Wound Magnetic Tape Pack (drawn BEFORE tape ribbon & front reel flange)
+function draw_tape_pack(cx, cy, rot_ang, r_pack)
+  local(r_tp) (
+  // Shadow behind tape pack only (cutouts beyond r_pack stay open to the slate bay)
+  col255(6, 10, 13, 0.55);
+  gfx_circle(sx(cx + 3), sy(cy + 6), sw(r_pack + 2), 1, 1);
+
+  // Dark wound magnetic tape pack up to r_pack (never filling the full 133px reel)
+  col255(42, 33, 24, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(r_pack), 1, 1);
+
+  // Concentric tape-layer grooves stopping strictly inside r_pack
+  r_tp = 62;
+  while(r_tp < r_pack - 1.5) (
+    col255(78 + (r_tp % 3) * 8, 60 + (r_tp % 3) * 6, 42, 0.38);
+    gfx_circle(sx(cx), sy(cy), sw(r_tp), 0, 1);
+    r_tp += 4.5;
+  );
+
+  // Subtle rotating sheen wedges clipped strictly to r_pack
+  col255(126, 96, 64, 0.18);
+  draw_ring_arc(cx, cy, 58, r_pack - 0.5, rot_ang + 0.3, rot_ang + 1.1, 10);
+  draw_ring_arc(cx, cy, 58, r_pack - 0.5, rot_ang + 3.4, rot_ang + 4.2, 10);
+
+  // Outer magnetic tape coil edge matching the tape ribbon (copper sheen inside dark oxide rim)
+  col255(148, 108, 64, 0.78);
+  gfx_circle(sx(cx), sy(cy), sw(max(58, r_pack - 1.1)), 0, 1);
+  col255(36, 27, 19, 0.92);
+  gfx_circle(sx(cx), sy(cy), sw(r_pack), 0, 1);
+);
+
+// Draw Front Metallic NAB Reel Flange, 3 Spokes & Hub (drawn OVER tape ribbon for authentic depth)
+function draw_reel_flange(cx, cy, rot_ang, is_takeup)
+  local(i, sp_ang, ti, tang, b_ang, ar_a, ax, ay) (
+  // Subtle drop shadow under outer rim & hub
+  col255(6, 10, 13, 0.42);
+  draw_ring_arc(cx + 3, cy + 5, 133, 150, 0, 2.0 * $pi, 48);
+  gfx_circle(sx(cx + 3), sy(cy + 5), sw(63), 1, 1);
+
+  // Outer Metallic Reel Rim
+  col255(44, 48, 51, 1.0);
+  draw_ring_arc(cx, cy, 133, 148, 0, 2.0 * $pi, 64);
+  col255(142, 146, 146, 0.72);
+  gfx_circle(sx(cx), sy(cy), sw(148), 0, 1);
+  col255(94, 98, 100, 0.65);
+  gfx_circle(sx(cx), sy(cy), sw(145), 0, 1);
+  col255(18, 22, 26, 0.9);
+  gfx_circle(sx(cx), sy(cy), sw(133), 0, 1);
+
+  // Three Machined Flange Spokes (leaving 3 open windows showing tape pack + dark bay behind)
+  i = 0;
+  loop(3,
+    sp_ang = rot_ang + i * (2.0 * $pi / 3.0);
+    col255(45, 49, 52, 1.0);
+    draw_ring_arc(cx, cy, 60, 134.5, sp_ang - 0.42, sp_ang + 0.42, 12);
+    col255(120, 124, 126, 0.55);
+    draw_line_s(cx + sin(sp_ang - 0.42)*62, cy - cos(sp_ang - 0.42)*62, cx + sin(sp_ang - 0.42)*134, cy - cos(sp_ang - 0.42)*134);
+    draw_line_s(cx + sin(sp_ang + 0.42)*62, cy - cos(sp_ang + 0.42)*62, cx + sin(sp_ang + 0.42)*134, cy - cos(sp_ang + 0.42)*134);
+
+    // Fine white/silver calibration tick marks on each spoke
+    ti = -3;
+    loop(7,
+      tang = sp_ang + ti * 0.045;
+      col255(186, 190, 188, (ti == 0) ? 0.72 : 0.42);
+      draw_line_s(cx + sin(tang)*94, cy - cos(tang)*94, cx + sin(tang)*(ti == 0 ? 124 : 114), cy - cos(tang)*(ti == 0 ? 124 : 114));
+      ti += 1;
+    );
+
+    // Subtle directional curved arrows on the take-up reel flange
+    is_takeup ? (
+      col255(180, 184, 182, 0.65);
+      ar_a = sp_ang - 0.28;
+      draw_ring_arc(cx, cy, 108, 109.2, ar_a, sp_ang + 0.28, 8);
+      ax = cx + sin(ar_a) * 108.6;
+      ay = cy - cos(ar_a) * 108.6;
+      gfx_triangle(
+        sx(ax + sin(ar_a)*4), sy(ay - cos(ar_a)*4),
+        sx(ax - sin(ar_a)*4), sy(ay + cos(ar_a)*4),
+        sx(ax - cos(ar_a)*7), sy(ay - sin(ar_a)*7)
+      );
+    );
+    i += 1;
+  );
+
+  // Inner Flange Plate & NAB Locking Hub
+  col255(36, 40, 42, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(62), 1, 1);
+  col255(124, 128, 128, 0.7);
+  gfx_circle(sx(cx), sy(cy), sw(62), 0, 1);
+  col255(20, 22, 24, 0.9);
+  gfx_circle(sx(cx), sy(cy), sw(50), 0, 1);
+
+  // 3 Machined stainless mounting screws on inner NAB flange plate
+  i = 0;
+  loop(3,
+    b_ang = rot_ang + i * (2.0 * $pi / 3.0) + 0.35;
+    col255(8, 10, 12, 0.85);
+    gfx_circle(sx(cx + sin(b_ang)*47), sy(cy - cos(b_ang)*47), sw(3.8), 1, 1);
+    col255(142, 146, 148, 0.92);
+    gfx_circle(sx(cx + sin(b_ang)*47), sy(cy - cos(b_ang)*47), sw(3.1), 1, 1);
+    col255(198, 202, 204, 0.85);
+    gfx_circle(sx(cx + sin(b_ang)*47 - 0.5), sy(cy - cos(b_ang)*47 - 0.5), sw(1.9), 1, 1);
+    col255(18, 20, 22, 0.95);
+    draw_line_s(cx + sin(b_ang)*47 - cos(b_ang)*1.8, cy - cos(b_ang)*47 - sin(b_ang)*1.8,
+                cx + sin(b_ang)*47 + cos(b_ang)*1.8, cy - cos(b_ang)*47 + sin(b_ang)*1.8);
+    i += 1;
+  );
+
+  // Warm Gold / Brass NAB Adapter Ring
+  col255(182, 146, 92, 0.95);
+  draw_ring_arc(cx, cy, 35.5, 39.0, 0, 2.0 * $pi, 36);
+  col255(24, 26, 28, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(35), 1, 1);
+
+  // Inner dark hub & machined cross spindle lock
+  col255(54, 58, 60, 0.9);
+  gfx_circle(sx(cx), sy(cy), sw(24), 0, 1);
+  i = 0;
+  loop(3,
+    b_ang = rot_ang + i * (2.0 * $pi / 3.0);
+    col255(172, 138, 86, 0.85);
+    draw_ring_arc(cx, cy, 24, 30, b_ang - 0.18, b_ang + 0.18, 4);
+    i += 1;
+  );
+
+  // Center spindle crossarms + 4 inner bolts
+  col255(138, 142, 142, 0.85);
+  draw_thick_line(cx + sin(rot_ang)*(-16), cy - cos(rot_ang)*(-16), cx + sin(rot_ang)*16, cy - cos(rot_ang)*16, 4.5);
+  draw_thick_line(cx + cos(rot_ang)*(-16), cy + sin(rot_ang)*(-16), cx + cos(rot_ang)*16, cy + sin(rot_ang)*16, 4.5);
+  i = 0;
+  loop(4,
+    b_ang = rot_ang + i * ($pi * 0.5) + ($pi * 0.25);
+    col255(140, 144, 144, 0.6);
+    gfx_circle(sx(cx + sin(b_ang)*12), sy(cy - cos(b_ang)*12), sw(1.8), 1, 1);
+    i += 1;
+  );
+  col255(24, 26, 28, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(8.5), 1, 1);
+  col255(168, 172, 170, 0.9);
+  gfx_circle(sx(cx), sy(cy), sw(8.2), 0, 1);
+  col255(44, 46, 48, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(4.2), 1, 1);
+);
+
+// Draw Machined Tape Roller
+function draw_roller(cx, cy, r, rot_ang, has_arrow) (
+  col255(6, 10, 14, 0.6);
+  gfx_circle(sx(cx + 1.5), sy(cy + 3), sw(r + 1), 1, 1);
+  col255(36, 42, 46, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(r), 1, 1);
+  col255(126, 134, 138, 0.72);
+  gfx_circle(sx(cx), sy(cy), sw(r), 0, 1);
+  col255(22, 28, 32, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(r * 0.78), 1, 1);
+  col255(58, 64, 68, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(r * 0.62), 1, 1);
+  col255(140, 146, 148, 0.55);
+  gfx_circle(sx(cx), sy(cy), sw(r * 0.62), 0, 1);
+
+  has_arrow ? (
+    col255(198, 202, 200, 0.65);
+    draw_ring_arc(cx, cy, r * 0.40, r * 0.43, rot_ang, rot_ang + 1.7, 10);
+  );
+
+  col255(26, 30, 34, 1.0);
+  gfx_circle(sx(cx), sy(cy), sw(r * 0.25), 1, 1);
+  col255(168, 174, 176, 0.85);
+  gfx_circle(sx(cx), sy(cy), sw(r * 0.25), 0, 1);
+);
+
+// Draw Realistic Wound Magnetic Oxide Tape Ribbon (coherent with reel tape packs, zero neon glow, zero quad seams)
+function draw_tape_path(shimmer_phase, is_active, r_pack_l, r_pack_r)
+  local(TAPE_PX, TAPE_PY, TAPE_NX, TAPE_NY, n_pts, i, t, mt, mt2, t2, bx, by,
+        rg_c, rt_c, rp_l, rp_r, hw, L_tan,
+        dx_l, dy_l, dist_l, base_l, c_l, alpha_l, norm_l, tx_l, ty_l, gx_l, gy_l,
+        dx_r, dy_r, dist_r, base_r, c_r, alpha_r, norm_r, tx_r, ty_r, gx_r, gy_r,
+        dx_gl, dy_gl, dist_gl, base_gl, c_gl, alp_gl, n_gl_out, n_tl_in, ax0, ay0, ax1, ay1,
+        dx_tr, dy_tr, dist_tr, base_tr, c_tr, alp_tr, n_tr_out, n_gr_in,
+        ang_tl_out, ang_tr_in, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y,
+        ang, vx0, vy0, l0, vx1, vy1, l1, ux, uy, len,
+        x0, y0, nx0, ny0, x1, y1, nx1, ny1,
+        k_tick, u_t, idx_f, idx_0, idx_1, f_u, px_t, py_t, tx_v, ty_v, t_len) (
+  // Safe memory slots beyond audio buffers (0..8191)
+  TAPE_PX = 8192;
+  TAPE_PY = 8448;
+  TAPE_NX = 8704;
+  TAPE_NY = 8960;
+  n_pts = 0;
+
+  // Contact radii matching visual roller rims and outer coil wrap of reel tape packs
+  hw = 1.65;
+  rg_c = 22.4;
+  rt_c = 32.4;
+  rp_l = r_pack_l - 0.9;
+  rp_r = r_pack_r - 0.9;
+
+  // 1. Supply Reel (232,240,rp_l) -> Left Guide Roller (204,404,rg_c) outer tangent
+  dx_l = 204.0 - 232.0; dy_l = 404.0 - 240.0;
+  dist_l = sqrt(dx_l * dx_l + dy_l * dy_l);
+  base_l = atan2(dy_l, dx_l);
+  c_l = clamp((rp_l - rg_c) / dist_l, -0.99, 0.99);
+  alpha_l = atan2(sqrt(max(0.0, 1.0 - c_l * c_l)), c_l);
+  norm_l = base_l + alpha_l;
+  tx_l = 232.0 + cos(norm_l) * rp_l;
+  ty_l = 240.0 + sin(norm_l) * rp_l;
+  gx_l = 204.0 + cos(norm_l) * rg_c;
+  gy_l = 404.0 + sin(norm_l) * rg_c;
+
+  // 2. Left Guide Roller (204,404,rg_c) -> Left Tension Roller (370,376,rt_c) internal cross-tangent
+  dx_gl = 370.0 - 204.0; dy_gl = 376.0 - 404.0;
+  dist_gl = sqrt(dx_gl * dx_gl + dy_gl * dy_gl);
+  base_gl = atan2(dy_gl, dx_gl);
+  c_gl = clamp((rg_c + rt_c) / dist_gl, -0.99, 0.99);
+  alp_gl = atan2(sqrt(max(0.0, 1.0 - c_gl * c_gl)), c_gl);
+  n_gl_out = base_gl + alp_gl;
+  n_tl_in = n_gl_out - $pi;
+
+  // 3. Right Tension Roller (752,376,rt_c) -> Right Guide Roller (916,404,rg_c) internal cross-tangent
+  dx_tr = 916.0 - 752.0; dy_tr = 404.0 - 376.0;
+  dist_tr = sqrt(dx_tr * dx_tr + dy_tr * dy_tr);
+  base_tr = atan2(dy_tr, dx_tr);
+  c_tr = clamp((rt_c + rg_c) / dist_tr, -0.99, 0.99);
+  alp_tr = atan2(sqrt(max(0.0, 1.0 - c_tr * c_tr)), c_tr);
+  n_tr_out = base_tr - alp_tr;
+  n_gr_in = n_tr_out + $pi;
+
+  // 4. Take-Up Reel (888,240,rp_r) -> Right Guide Roller (916,404,rg_c) outer tangent
+  dx_r = 916.0 - 888.0; dy_r = 404.0 - 240.0;
+  dist_r = sqrt(dx_r * dx_r + dy_r * dy_r);
+  base_r = atan2(dy_r, dx_r);
+  c_r = clamp((rp_r - rg_c) / dist_r, -0.99, 0.99);
+  alpha_r = atan2(sqrt(max(0.0, 1.0 - c_r * c_r)), c_r);
+  norm_r = base_r - alpha_r;
+  tx_r = 888.0 + cos(norm_r) * rp_r;
+  ty_r = 240.0 + sin(norm_r) * rp_r;
+  gx_r = 916.0 + cos(norm_r) * rg_c;
+  gy_r = 404.0 + sin(norm_r) * rg_c;
+
+  // Seamless 43-deg spiral peel-off wrap hugging Supply Reel wound coil
+  i = 0;
+  loop(14,
+    t = i / 14.0;
+    ang = norm_l + 0.75 * (1.0 - t);
+    bx = rp_l - 1.4 * (1.0 - t);
+    TAPE_PX[n_pts] = 232.0 + cos(ang) * bx;
+    TAPE_PY[n_pts] = 240.0 + sin(ang) * bx;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Subdivided straight span: Supply Reel -> Left Guide Roller (no duplicate endpoint)
+  i = 0;
+  loop(10,
+    t = i / 10.0;
+    TAPE_PX[n_pts] = tx_l + (gx_l - tx_l) * t;
+    TAPE_PY[n_pts] = ty_l + (gy_l - ty_l) * t;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Arc around bottom of Left Guide Roller
+  i = 0;
+  loop(16,
+    ang = norm_l + (n_gl_out - norm_l) * (i / 16.0);
+    TAPE_PX[n_pts] = 204.0 + cos(ang) * rg_c;
+    TAPE_PY[n_pts] = 404.0 + sin(ang) * rg_c;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Subdivided straight span: Left Guide Roller -> Left Tension Roller
+  ax0 = 204.0 + cos(n_gl_out) * rg_c; ay0 = 404.0 + sin(n_gl_out) * rg_c;
+  ax1 = 370.0 + cos(n_tl_in) * rt_c;  ay1 = 376.0 + sin(n_tl_in) * rt_c;
+  i = 0;
+  loop(10,
+    t = i / 10.0;
+    TAPE_PX[n_pts] = ax0 + (ax1 - ax0) * t;
+    TAPE_PY[n_pts] = ay0 + (ay1 - ay0) * t;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Arc over top of Left Tension Roller
+  ang_tl_out = -1.24;
+  i = 0;
+  loop(16,
+    ang = n_tl_in + (ang_tl_out - n_tl_in) * (i / 16.0);
+    TAPE_PX[n_pts] = 370.0 + cos(ang) * rt_c;
+    TAPE_PY[n_pts] = 376.0 + sin(ang) * rt_c;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Smooth C1 Cubic Bezier across ERASE / RECORD / REPRO heads & Capstan/Pinch nip (x=680, y=359.4)
+  ang_tr_in = -($pi - 1.24);
+  L_tan = 92.0;
+  p0x = 370.0 + cos(ang_tl_out) * rt_c;
+  p0y = 376.0 + sin(ang_tl_out) * rt_c;
+  p3x = 752.0 + cos(ang_tr_in) * rt_c;
+  p3y = 376.0 + sin(ang_tr_in) * rt_c;
+  p1x = p0x + (-sin(ang_tl_out)) * L_tan;
+  p1y = p0y + ( cos(ang_tl_out)) * L_tan;
+  p2x = p3x - (-sin(ang_tr_in)) * L_tan;
+  p2y = p3y - ( cos(ang_tr_in)) * L_tan;
+
+  i = 0;
+  loop(44,
+    t = i / 44.0;
+    mt = 1.0 - t; mt2 = mt * mt; t2 = t * t;
+    bx = mt2*mt*p0x + 3.0*mt2*t*p1x + 3.0*mt*t2*p2x + t2*t*p3x;
+    by = mt2*mt*p0y + 3.0*mt2*t*p1y + 3.0*mt*t2*p2y + t2*t*p3y;
+    TAPE_PX[n_pts] = bx;
+    TAPE_PY[n_pts] = by;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Arc over top of Right Tension Roller
+  i = 0;
+  loop(16,
+    ang = ang_tr_in + (n_tr_out - ang_tr_in) * (i / 16.0);
+    TAPE_PX[n_pts] = 752.0 + cos(ang) * rt_c;
+    TAPE_PY[n_pts] = 376.0 + sin(ang) * rt_c;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Subdivided straight span: Right Tension Roller -> Right Guide Roller
+  ax0 = 752.0 + cos(n_tr_out) * rt_c; ay0 = 376.0 + sin(n_tr_out) * rt_c;
+  ax1 = 916.0 + cos(n_gr_in) * rg_c;  ay1 = 404.0 + sin(n_gr_in) * rg_c;
+  i = 0;
+  loop(10,
+    t = i / 10.0;
+    TAPE_PX[n_pts] = ax0 + (ax1 - ax0) * t;
+    TAPE_PY[n_pts] = ay0 + (ay1 - ay0) * t;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Arc around bottom of Right Guide Roller
+  i = 0;
+  loop(16,
+    ang = n_gr_in + (norm_r - n_gr_in) * (i / 16.0);
+    TAPE_PX[n_pts] = 916.0 + cos(ang) * rg_c;
+    TAPE_PY[n_pts] = 404.0 + sin(ang) * rg_c;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Subdivided straight span: Right Guide Roller -> Take-Up Reel
+  i = 0;
+  loop(10,
+    t = i / 10.0;
+    TAPE_PX[n_pts] = gx_r + (tx_r - gx_r) * t;
+    TAPE_PY[n_pts] = gy_r + (ty_r - gy_r) * t;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Seamless 43-deg spiral wind-on wrap hugging Take-Up Reel wound coil
+  i = 0;
+  loop(15,
+    t = i / 14.0;
+    ang = norm_r - 0.75 * t;
+    bx = rp_r - 1.4 * t;
+    TAPE_PX[n_pts] = 888.0 + cos(ang) * bx;
+    TAPE_PY[n_pts] = 240.0 + sin(ang) * bx;
+    n_pts += 1;
+    i += 1;
+  );
+
+  // Compute exact unit-tangent miter normals (zero twist at straight/arc junctions)
+  i = 0;
+  loop(n_pts,
+    i == 0 ? (
+      ux = TAPE_PX[1] - TAPE_PX[0];
+      uy = TAPE_PY[1] - TAPE_PY[0];
+    ) : i == n_pts - 1 ? (
+      ux = TAPE_PX[i] - TAPE_PX[i - 1];
+      uy = TAPE_PY[i] - TAPE_PY[i - 1];
+    ) : (
+      vx0 = TAPE_PX[i] - TAPE_PX[i - 1]; vy0 = TAPE_PY[i] - TAPE_PY[i - 1];
+      l0 = max(sqrt(vx0 * vx0 + vy0 * vy0), 0.0001);
+      vx1 = TAPE_PX[i + 1] - TAPE_PX[i]; vy1 = TAPE_PY[i + 1] - TAPE_PY[i];
+      l1 = max(sqrt(vx1 * vx1 + vy1 * vy1), 0.0001);
+      ux = vx0 / l0 + vx1 / l1;
+      uy = vy0 / l0 + vy1 / l1;
+    );
+    len = max(sqrt(ux * ux + uy * uy), 0.0001);
+    TAPE_NX[i] = -uy / len;
+    TAPE_NY[i] =  ux / len;
+    i += 1;
+  );
+
+  // Pass 1: Subtle shadow cast onto the dark slate transport bay
+  col255(6, 9, 12, 0.42);
+  i = 0;
+  loop(n_pts - 1,
+    x0 = TAPE_PX[i] + 0.6;     y0 = TAPE_PY[i] + 2.4;
+    x1 = TAPE_PX[i + 1] + 0.6; y1 = TAPE_PY[i + 1] + 2.4;
+    nx0 = TAPE_NX[i] * (hw * 1.05);     ny0 = TAPE_NY[i] * (hw * 1.05);
+    nx1 = TAPE_NX[i + 1] * (hw * 1.05); ny1 = TAPE_NY[i + 1] * (hw * 1.05);
+    gfx_triangle(
+      sx(x0 + nx0), sy(y0 + ny0),
+      sx(x0 - nx0), sy(y0 - ny0),
+      sx(x1 - nx1), sy(y1 - ny1),
+      sx(x1 + nx1), sy(y1 + ny1)
+    );
+    i += 1;
+  );
+
+  // Pass 2: Solid opaque magnetic oxide tape body (alpha=1.0 -> zero quad overlap seams)
+  is_active ? col255(66, 47, 31, 1.0) : col255(48, 36, 25, 1.0);
+  i = 0;
+  loop(n_pts - 1,
+    x0 = TAPE_PX[i];     y0 = TAPE_PY[i];     nx0 = TAPE_NX[i] * hw;     ny0 = TAPE_NY[i] * hw;
+    x1 = TAPE_PX[i + 1]; y1 = TAPE_PY[i + 1]; nx1 = TAPE_NX[i + 1] * hw; ny1 = TAPE_NY[i + 1] * hw;
+    gfx_triangle(
+      sx(x0 + nx0), sy(y0 + ny0),
+      sx(x0 - nx0), sy(y0 - ny0),
+      sx(x1 - nx1), sy(y1 - ny1),
+      sx(x1 + nx1), sy(y1 + ny1)
+    );
+    i += 1;
+  );
+
+  // Pass 3: Anti-aliased warm copper-bronze top backing edge (matches reel tape pack edge)
+  is_active ? col255(162, 118, 72, 0.94) : col255(120, 88, 56, 0.85);
+  i = 0;
+  loop(n_pts - 1,
+    x0 = TAPE_PX[i]     - TAPE_NX[i] * (hw * 0.72);     y0 = TAPE_PY[i]     - TAPE_NY[i] * (hw * 0.72);
+    x1 = TAPE_PX[i + 1] - TAPE_NX[i + 1] * (hw * 0.72); y1 = TAPE_PY[i + 1] - TAPE_NY[i + 1] * (hw * 0.72);
+    draw_line_s(x0, y0, x1, y1);
+    i += 1;
+  );
+
+  // Pass 4: Anti-aliased center magnetic oxide sheen
+  is_active ? col255(108, 76, 46, 0.92) : col255(78, 56, 36, 0.85);
+  i = 0;
+  loop(n_pts - 1,
+    draw_line_s(TAPE_PX[i], TAPE_PY[i], TAPE_PX[i + 1], TAPE_PY[i + 1]);
+    i += 1;
+  );
+
+  // Pass 5: Anti-aliased dark lower tape edge for crisp 3D thickness
+  col255(24, 17, 11, 0.96);
+  i = 0;
+  loop(n_pts - 1,
+    x0 = TAPE_PX[i]     + TAPE_NX[i] * hw;     y0 = TAPE_PY[i]     + TAPE_NY[i] * hw;
+    x1 = TAPE_PX[i + 1] + TAPE_NX[i + 1] * hw; y1 = TAPE_PY[i + 1] + TAPE_NY[i + 1] * hw;
+    draw_line_s(x0, y0, x1, y1);
+    i += 1;
+  );
+
+  // Subtle moving bronze tape-grain highlights riding cleanly along the tape (coherent with reel sheen)
+  is_active ? (
+    k_tick = 0;
+    loop(12,
+      u_t = (shimmer_phase + k_tick / 12.0);
+      u_t -= floor(u_t);
+      idx_f = u_t * (n_pts - 2);
+      idx_0 = floor(idx_f);
+      idx_1 = idx_0 + 1;
+      f_u = idx_f - idx_0;
+      px_t = TAPE_PX[idx_0] + (TAPE_PX[idx_1] - TAPE_PX[idx_0]) * f_u;
+      py_t = TAPE_PY[idx_0] + (TAPE_PY[idx_1] - TAPE_PY[idx_0]) * f_u;
+      tx_v = TAPE_PX[idx_1] - TAPE_PX[idx_0];
+      ty_v = TAPE_PY[idx_1] - TAPE_PY[idx_0];
+      t_len = max(sqrt(tx_v * tx_v + ty_v * ty_v), 0.0001);
+      tx_v /= t_len; ty_v /= t_len;
+      col255(198, 148, 92, 0.65);
+      draw_line_s(px_t - tx_v * 3.5, py_t - ty_v * 3.5, px_t + tx_v * 3.5, py_t + ty_v * 3.5);
+      k_tick += 1;
+    );
+  );
+
+  // Subtle tape travel arrows along path & right tension roller
+  col255(168, 174, 172, 0.58);
+  draw_line_s(258, 412, 294, 394);
+  draw_line_s(287, 393, 294, 394);
+  draw_line_s(290, 400, 294, 394);
+
+  draw_ring_arc(752, 376, 38.5, 39.5, 1.55, 2.55, 8);
+  draw_line_s(780, 402, 774, 408);
+  draw_line_s(782, 410, 774, 408);
+);
+
+// Shade Machined Rotating Studer Fluted & Brushed-Metal Knob (per-pixel SDF & 3D lighting)
+function shade_studer_knob(ocx, ocy, r_px, ang, is_hovered, is_active, bw)
+  local(ix, iy, dx, dy, r, u, ca, sa, lx, ly, ux, uy, ldot, n_fl,
+        th, c_fl, s_fl, u_out, t, v, cov, aa, cr, cg, cb, br, d_ptr, p_rim, boost) (
+  ca = cos(ang);
+  sa = sin(ang);
+  n_fl = 16;
+  boost = is_active ? 0.08 : (is_hovered ? 0.045 : 0.0);
+
+  iy = 0;
+  loop(bw,
+    dy = iy + 0.5 - ocy;
+    ix = 0;
+    loop(bw,
+      dx = ix + 0.5 - ocx;
+      r = sqrt(dx * dx + dy * dy);
+      u = r / r_px;
+
+      u <= 1.15 ? (
+        ux = r > 0.001 ? dx / r : 0.0;
+        uy = r > 0.001 ? dy / r : -1.0;
+        ldot = ux * (-0.55) + uy * (-0.835);
+        t = 0.5 + 0.5 * (clamp(dx / r_px, -1.0, 1.0) * (-0.55) + clamp(dy / r_px, -1.0, 1.0) * (-0.835));
+
+        // 1. Soft directional drop shadow onto brushed chassis
+        r_px * 1.004 < r ? (
+          v = sqrt((dx - r_px * 0.03) * (dx - r_px * 0.03) + (dy - r_px * 0.10) * (dy - r_px * 0.10)) / r_px;
+          aa = 1.0 - sstep(0.88, 1.14, v);
+          aa > 0.004 ? (
+            gfx_set(0.02, 0.02, 0.02, 0.52 * aa * aa);
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+
+        // 2. Knob silhouette (skirt, recessed collar, rotating fluted body, brushed cap, pointer)
+        u <= 1.015 ? (
+          cov = clamp(r_px + 0.55 - r, 0.0, 1.0);
+          cov > 0.004 ? (
+            // Layer A: Brushed Stainless / Satin Aluminum Chamfered Skirt (0.815..1.00)
+            v = clamp((u - 0.815) / 0.185, 0.0, 1.0);
+            aa = 0.5 + 0.5 * pow(abs(ux * 0.78 - uy * 0.62), 1.6);
+            aa = clamp((0.5 + 0.5 * ldot) * 0.72 + aa * 0.28 + boost, 0.0, 1.0);
+            aa *= (0.64 + 0.36 * sstep(0.0, 0.16, v)) * (1.0 - 0.44 * sstep(0.84, 1.0, v));
+            cr = 0.24 + (0.68 - 0.24) * aa;
+            cg = 0.24 + (0.67 - 0.24) * aa;
+            cb = 0.23 + (0.64 - 0.23) * aa;
+
+            // Subtle warm amber rim catch when hovered/active
+            is_hovered || is_active ? (
+              cr += 0.04 * aa; cg += 0.025 * aa;
+            );
+
+            // Layer B: Dark Recessed Collar Channel (0.74..0.825)
+            u < 0.828 ? (
+              aa = clamp((0.825 - u) * r_px + 0.55, 0.0, 1.0);
+              cr = cr * (1.0 - aa) + 0.055 * aa;
+              cg = cg * (1.0 - aa) + 0.055 * aa;
+              cb = cb * (1.0 - aa) + 0.052 * aa;
+            );
+
+            // Local rotated coordinates (+ly = rotating pointer direction)
+            lx = dx * ca + dy * sa;
+            ly = dx * sa - dy * ca;
+            th = atan2(lx, ly);
+
+            // Layer C: Rotating 3D Machined Fluted Grip Cylinder (0.56..0.775)
+            u <= 0.818 ? (
+              c_fl = cos(n_fl * th);
+              s_fl = sin(n_fl * th);
+              u_out = 0.752 + 0.032 * c_fl;
+              u <= u_out + (0.6 / r_px) ? (
+                aa = clamp((u_out - u) * r_px + 0.55, 0.0, 1.0);
+                // 3D normal combining radial + tangential flute wall slope
+                v = sqrt(1.0 + 0.68 * s_fl * s_fl);
+                v = ((ux + 0.82 * s_fl * (-uy)) * (-0.55) + (uy + 0.82 * s_fl * ux) * (-0.835)) / v;
+                v = clamp(0.45 + 0.52 * v + boost, 0.04, 1.0) * (0.72 + 0.28 * (0.5 + 0.5 * c_fl));
+                cr = cr * (1.0 - aa) + (0.09 + 0.36 * v) * aa;
+                cg = cg * (1.0 - aa) + (0.09 + 0.35 * v) * aa;
+                cb = cb * (1.0 - aa) + (0.085 + 0.33 * v) * aa;
+              );
+            );
+
+            // Layer D: Polished Chamfered Bevel Shoulder (0.495..0.595)
+            u <= 0.602 ? (
+              aa = clamp((0.595 - u) * r_px + 0.55, 0.0, 1.0);
+              v = clamp(0.36 + 0.48 * t + 0.22 * ldot * sstep(0.515, 0.595, u) + boost, 0.08, 0.98);
+              cr = cr * (1.0 - aa) + (0.14 + 0.42 * v) * aa;
+              cg = cg * (1.0 - aa) + (0.14 + 0.41 * v) * aa;
+              cb = cb * (1.0 - aa) + (0.13 + 0.39 * v) * aa;
+            );
+
+            // Layer E: Rotating Brushed Gunmetal-Aluminum Center Face (0..0.50)
+            u <= 0.508 ? (
+              aa = clamp((0.50 - u) * r_px + 0.55, 0.0, 1.0);
+              // Rotating anisotropic lathe-turned metallic brush shimmer
+              br = 0.5 + 0.5 * cos(2.0 * th + 0.55);
+              v = 0.34 + 0.40 * t + 0.14 * br + boost;
+              // Crisp recessed rim shadow around face edge
+              u > 0.460 ? (
+                v -= 0.26 * sstep(0.460, 0.500, u) * clamp(0.65 + 0.35 * ldot, 0.25, 1.0);
+              );
+              v = clamp(v, 0.08, 0.95);
+              cr = cr * (1.0 - aa) + (0.11 + 0.25 * v) * aa;
+              cg = cg * (1.0 - aa) + (0.11 + 0.245 * v) * aa;
+              cb = cb * (1.0 - aa) + (0.105 + 0.23 * v) * aa;
+            );
+
+            // Layer F: Engraved & Polished Amber-Gold Pointer Notch (rotates cleanly along +ly)
+            v = max(1.05, 0.044 * r_px);
+            aa = clamp(ly, 0.13 * r_px, 0.785 * r_px);
+            d_ptr = sqrt(lx * lx + (ly - aa) * (ly - aa)) - v;
+            // Outer machined recess bevel around pointer groove
+            d_ptr < 1.35 ? (
+              p_rim = clamp(1.35 - abs(d_ptr - 0.35), 0.0, 1.0) * 0.55;
+              cr *= (1.0 - p_rim);
+              cg *= (1.0 - p_rim);
+              cb *= (1.0 - p_rim);
+            );
+            // Luminous amber-gold pointer inlay
+            d_ptr < 0.75 ? (
+              aa = clamp(0.65 - d_ptr, 0.0, 1.0);
+              cr = cr * (1.0 - aa) + (is_active ? 1.00 : 0.94) * aa;
+              cg = cg * (1.0 - aa) + (is_active ? 0.80 : 0.71) * aa;
+              cb = cb * (1.0 - aa) + (is_active ? 0.44 : 0.36) * aa;
+            );
+
+            gfx_set(cr, cg, cb, cov);
+            gfx_rect(ix, iy, 1, 1);
+          );
+        );
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+
+// Draw Cached Polished Rotating Studer Knob (Sprite Buffers 6..11)
+function draw_knob(slot_idx, kx, ky, norm_val, is_hovered, is_active)
+  local(ang, r_px, pad, bx, by, bw, st_key, img_slot) (
+  ang = -2.35619 + clamp(norm_val, 0.0, 1.0) * 4.71238;
+  r_px = 29.0 * sc;
+  pad = ceil(r_px * 1.16) + 2;
+  bx = floor(sx(kx) + 0.5) - pad;
+  by = floor(sy(ky) + 0.5) - pad;
+  bw = max(8, pad * 2);
+  st_key = (is_hovered ? 1 : 0) + (is_active ? 2 : 0);
+  img_slot = 6 + slot_idx;
+
+  (bw != knob_cached_w || KNOB_CACHE_ANG[slot_idx] != ang || KNOB_CACHE_ST[slot_idx] != st_key) ? (
+    gfx_setimgdim(img_slot, bw, bw);
+    gfx_dest = img_slot;
+    gfx_mode = 0;
+    gfx_a = 1.0;
+    gfx_x = 0; gfx_y = 0;
+    gfx_blit(1, 1, 0, bx, by, bw, bw, 0, 0, bw, bw);
+    shade_studer_knob(sx(kx) - bx, sy(ky) - by, r_px, ang, is_hovered, is_active, bw);
+    KNOB_CACHE_ANG[slot_idx] = ang;
+    KNOB_CACHE_ST[slot_idx] = st_key;
+  );
+
+  gfx_dest = -1;
+  gfx_mode = 0;
+  gfx_a = 1.0;
+  gfx_x = bx; gfx_y = by;
+  gfx_blit(img_slot, 1, 0, 0, 0, bw, bw, bx, by, bw, bw);
+);
+
+// Draw Horizontal Slide Toggle Switch
+function draw_slide_switch(sx_c, sy_c, w_box, state)
+  local(bx, by, tx) (
+  bx = sx_c - w_box * 0.5;
+  by = sy_c - 8;
+  // Track well
+  col255(16, 16, 15, 1.0);
+  fill_roundrect(bx, by, w_box, 16, 8);
+  col255(82, 80, 74, 0.65);
+  stroke_roundrect(bx, by, w_box, 16, 8);
+
+  // Metallic thumb
+  tx = state ? (sx_c + w_box * 0.5 - 10) : (sx_c - w_box * 0.5 + 10);
+  col255(94, 92, 86, 1.0);
+  gfx_circle(sx(tx), sy(sy_c), sw(6.5), 1, 1);
+  col255(184, 178, 166, 0.75);
+  gfx_circle(sx(tx), sy(sy_c), sw(6.2), 0, 1);
+);
+
+// -------------------------------------------------------------------------
+// UPDATE ANIMATION & CHECK STATIC CACHE
+// -------------------------------------------------------------------------
+now_t = time_precise();
+dt = clamp(now_t - last_gfx_time, 0.001, 0.1);
+last_gfx_time = now_t;
+
+// Reel transport inertia, area-conserving tape pack unwinding/winding & physical angular velocities
+R_PACK_MIN = 66.0;
+R_PACK_MAX = 124.0;
+AREA_SPAN = R_PACK_MAX * R_PACK_MAX - R_PACK_MIN * R_PACK_MIN;
+
+rewinding ? (
+  target_vel = -5.8;
+  tape_pos += -0.28 * dt;
+  tape_pos <= 0.12 ? (
+    tape_pos = 0.12;
+    rewinding = 0;
+  );
+) : (
+  target_vel = (power_on && !bypass_sw) ? (speed_mode ? 1.55 : 0.88) : 0.0;
+  reel_vel > 0.01 ? (
+    tape_pos += (speed_mode ? 0.014 : 0.0075) * dt * (reel_vel / (speed_mode ? 1.55 : 0.88));
+    tape_pos >= 0.90 ? (
+      tape_pos = 0.90;
+      rewinding = 1;
+    );
+  );
+);
+
+reel_vel += (target_vel - reel_vel) * min(1.0, dt * 6.5);
+
+// Area conservation: tape leaves Supply (r_pack_l) and winds onto Take-Up (r_pack_r)
+r_pack_l = sqrt(R_PACK_MIN * R_PACK_MIN + (1.0 - tape_pos) * AREA_SPAN);
+r_pack_r = sqrt(R_PACK_MIN * R_PACK_MIN + tape_pos * AREA_SPAN);
+
+// Angular speed inversely proportional to tape pack radius (both rotate CCW: Supply unwinds left, Take-Up winds right)
+lin_rate = reel_vel * 98.0;
+reel_ang_l -= (lin_rate / r_pack_l) * dt;
+reel_ang_r -= (lin_rate / r_pack_r) * dt;
+reel_ang_l < 0 ? reel_ang_l += 2.0 * $pi;
+reel_ang_r < 0 ? reel_ang_r += 2.0 * $pi;
+reel_ang_l > 2.0 * $pi ? reel_ang_l -= 2.0 * $pi;
+reel_ang_r > 2.0 * $pi ? reel_ang_r -= 2.0 * $pi;
+roller_ang += reel_vel * dt;
+tape_shimmer += reel_vel * dt * 0.65;
+tape_shimmer -= floor(tape_shimmer);
+
+(need_static_rebuild || cached_w != gfx_w || cached_h != gfx_h) ? (
+  rebuild_static_layer();
+);
+
+// Update VU face cache & Power button sprite cache when size/state changes
+s_vu = (142.0 / 168.0) * sc;
+vu_ww = max(16, ceil(140.0 * s_vu));
+vu_hh = max(16, ceil(82.0 * s_vu));
+lit_flag = power_on > 0.5 ? 1 : 0;
+(vu_ww != vu_buf_w || vu_hh != vu_buf_h || lit_flag != vu_cached_lit) ? (
+  vu_buf_w = vu_ww;
+  vu_buf_h = vu_hh;
+  vu_cached_lit = lit_flag;
+  gfx_setimgdim(4, vu_ww, vu_hh);
+  build_vu_face_cache(2, vu_ww, vu_hh, s_vu, lit_flag, "VU L");
+  build_vu_face_cache(3, vu_ww, vu_hh, s_vu, lit_flag, "VU R");
+);
+
+// -------------------------------------------------------------------------
+// MOUSE INTERACTION & HIT-TESTING
+// -------------------------------------------------------------------------
+mx = (mouse_x - ox) / sc;
+my = (mouse_y - oy) / sc;
+m_down = mouse_cap & 1;
+m_just_down = m_down && !(mouse_prev & 1);
+m_just_up = !m_down && (mouse_prev & 1);
+fine_mod = (mouse_cap & 8) ? 0.2 : 1.0;
+
+// Determine hovered control
+hover_ctrl = -1;
+(menu_open == 0 && settings_open == 0) ? (
+  // Knobs 0..5
+  k = 0;
+  loop(6,
+    kx = 152 + k * 163; ky = 516;
+    ((mx - kx)*(mx - kx) + (my - ky)*(my - ky)) <= 36*36 ? hover_ctrl = k;
+    k += 1;
+  );
+  // Preset dropdown (ctrl 10)
+  (mx >= 516 && mx <= 712 && my >= 19 && my <= 51) ? hover_ctrl = 10;
+  // Formula buttons 456 / 900 / GP9 (ctrl 11, 12, 13)
+  (my >= 12 && my <= 54) ? (
+    (mx >= 746 && mx <= 780) ? hover_ctrl = 11 :
+    (mx >= 780 && mx <= 812) ? hover_ctrl = 12 :
+    (mx >= 812 && mx <= 848) ? hover_ctrl = 13;
+  );
+  // Tape Speed toggle (ctrl 14)
+  (mx >= 858 && mx <= 1006 && my >= 14 && my <= 54) ? hover_ctrl = 14;
+  // Gear settings icon (ctrl 15)
+  ((mx - 1020)*(mx - 1020) + (my - 35)*(my - 35)) <= 16*16 ? hover_ctrl = 15;
+  // Power button (ctrl 16)
+  ((mx - 1054)*(mx - 1054) + (my - 35)*(my - 35)) <= 16*16 ? hover_ctrl = 16;
+  // Bypass switch (ctrl 20)
+  (mx >= 266 && mx <= 354 && my >= 574 && my <= 616) ? hover_ctrl = 20;
+  // Monitor switch (ctrl 21)
+  (mx >= 502 && mx <= 618 && my >= 574 && my <= 616) ? hover_ctrl = 21;
+  // Auto Gain switch (ctrl 22)
+  (mx >= 756 && mx <= 846 && my >= 574 && my <= 616) ? hover_ctrl = 22;
+);
+
+// Handle Mouse Clicks
+m_just_down ? (
+  menu_open ? (
+    // Check preset item clicks (x=516..712, y=54..54+6*28)
+    (mx >= 516 && mx <= 712 && my >= 54 && my <= 222) ? (
+      sel = floor((my - 54) / 28.0);
+      load_preset(sel);
+    );
+    menu_open = 0;
+  ) : settings_open ? (
+    // Settings popover clicks (x=836..1068, y=56..178)
+    (mx >= 836 && mx <= 1068 && my >= 56 && my <= 178) ? (
+      (my >= 82 && my <= 106) ? (
+        os_mode = (os_mode + 1) % 3; slider_automate(slider14);
+      ) : (my >= 112 && my <= 136) ? (
+        vu_cal_mode = 1 - vu_cal_mode; slider_automate(slider15);
+      ) : (my >= 142 && my <= 166) ? (
+        noise_on = 1 - noise_on; slider_automate(slider16);
+      );
+    ) : (
+      settings_open = 0;
+    );
+  ) : (
+    // Double-click detection on knobs to reset default
+    is_dbl = (now_t - last_click_time < 0.30) && (hover_ctrl == last_click_ctrl) && (hover_ctrl >= 0 && hover_ctrl <= 5);
+    last_click_time = now_t;
+    last_click_ctrl = hover_ctrl;
+
+    is_dbl ? (
+      hover_ctrl == 0 ? ( drive_db = 0.0; slider_automate(slider1); ) :
+      hover_ctrl == 1 ? ( bias_pct = 0.0; slider_automate(slider2); ) :
+      hover_ctrl == 2 ? ( hf_cal_db = 0.0; slider_automate(slider3); ) :
+      hover_ctrl == 3 ? ( low_bump_db = 1.5; slider_automate(slider4); ) :
+      hover_ctrl == 4 ? ( wow_flutter_pct = 12.0; slider_automate(slider5); ) :
+                        ( output_db = 0.0; slider_automate(slider6); );
+      update_dsp_params();
+      drag_ctrl = -1;
+    ) : (hover_ctrl >= 0 && hover_ctrl <= 5) ? (
+      drag_ctrl = hover_ctrl;
+      drag_start_y = my;
+      drag_start_val =
+        drag_ctrl == 0 ? drive_db :
+        drag_ctrl == 1 ? bias_pct :
+        drag_ctrl == 2 ? hf_cal_db :
+        drag_ctrl == 3 ? low_bump_db :
+        drag_ctrl == 4 ? wow_flutter_pct : output_db;
+    ) : hover_ctrl == 10 ? (
+      menu_open = 1;
+    ) : (hover_ctrl >= 11 && hover_ctrl <= 13) ? (
+      formula = hover_ctrl - 11;
+      slider_automate(slider7);
+      update_dsp_params();
+    ) : hover_ctrl == 14 ? (
+      speed_mode = 1 - speed_mode;
+      slider_automate(slider8);
+      update_dsp_params();
+    ) : hover_ctrl == 15 ? (
+      settings_open = 1;
+    ) : hover_ctrl == 16 ? (
+      power_on = 1 - power_on;
+      slider_automate(slider13);
+      update_dsp_params();
+    ) : hover_ctrl == 20 ? (
+      bypass_sw = 1 - bypass_sw;
+      slider_automate(slider9);
+      update_dsp_params();
+    ) : hover_ctrl == 21 ? (
+      monitor_tape = 1 - monitor_tape;
+      slider_automate(slider10);
+      update_dsp_params();
+    ) : hover_ctrl == 22 ? (
+      auto_gain = 1 - auto_gain;
+      slider_automate(slider11);
+      update_dsp_params();
+    );
+  );
+);
+
+// Handle Knob Dragging
+m_down && drag_ctrl >= 0 ? (
+  dy = (drag_start_y - my) * fine_mod;
+  drag_ctrl == 0 ? ( drive_db = clamp(drag_start_val + dy * 0.16, -12.0, 18.0); slider_automate(slider1); ) :
+  drag_ctrl == 1 ? ( bias_pct = clamp(drag_start_val + dy * 0.55, -50.0, 50.0); slider_automate(slider2); ) :
+  drag_ctrl == 2 ? ( hf_cal_db = clamp(drag_start_val + dy * 0.08, -6.0, 6.0); slider_automate(slider3); ) :
+  drag_ctrl == 3 ? ( low_bump_db = clamp(drag_start_val + dy * 0.05, 0.0, 6.0); slider_automate(slider4); ) :
+  drag_ctrl == 4 ? ( wow_flutter_pct = clamp(drag_start_val + dy * 0.65, 0.0, 100.0); slider_automate(slider5); ) :
+                   ( output_db = clamp(drag_start_val + dy * 0.18, -18.0, 18.0); slider_automate(slider6); );
+  update_dsp_params();
+);
+
+m_just_up ? drag_ctrl = -1;
+
+// Handle Mouse Wheel over hovered knob
+mouse_wheel != 0 ? (
+  (hover_ctrl >= 0 && hover_ctrl <= 5) ? (
+    w_dir = (mouse_wheel > 0 ? 1 : -1) * fine_mod;
+    hover_ctrl == 0 ? ( drive_db = clamp(drive_db + w_dir * 0.5, -12.0, 18.0); slider_automate(slider1); ) :
+    hover_ctrl == 1 ? ( bias_pct = clamp(bias_pct + w_dir * 2.0, -50.0, 50.0); slider_automate(slider2); ) :
+    hover_ctrl == 2 ? ( hf_cal_db = clamp(hf_cal_db + w_dir * 0.25, -6.0, 6.0); slider_automate(slider3); ) :
+    hover_ctrl == 3 ? ( low_bump_db = clamp(low_bump_db + w_dir * 0.2, 0.0, 6.0); slider_automate(slider4); ) :
+    hover_ctrl == 4 ? ( wow_flutter_pct = clamp(wow_flutter_pct + w_dir * 2.5, 0.0, 100.0); slider_automate(slider5); ) :
+                      ( output_db = clamp(output_db + w_dir * 0.5, -18.0, 18.0); slider_automate(slider6); );
+    update_dsp_params();
+  );
+  mouse_wheel = 0;
+);
+mouse_prev = mouse_cap;
+
+// -------------------------------------------------------------------------
+// COMPOSITE DYNAMIC LAYER ON SCREEN
+// -------------------------------------------------------------------------
+
+// 1. Blit cached static chassis & scales
+gfx_mode = 0;
+gfx_a = 1.0;
+gfx_blit(1, 1, 0, 0, 0, gfx_w, gfx_h, 0, 0, gfx_w, gfx_h);
+
+// 2. Top Header Interactive Controls
+// Preset Dropdown
+col255(16, 16, 15, 1.0);
+fill_roundrect(516, 19, 196, 32, 4);
+col255(hover_ctrl == 10 || menu_open ? 182 : 76, hover_ctrl == 10 || menu_open ? 146 : 74, hover_ctrl == 10 || menu_open ? 92 : 68, 0.85);
+stroke_roundrect(516, 19, 196, 32, 4);
+
+preset_idx == 0 ? strcpy(#p_name, "Studio Master 30 IPS") :
+preset_idx == 1 ? strcpy(#p_name, "Warm Mix Bus 15 IPS") :
+preset_idx == 2 ? strcpy(#p_name, "Punchy Drum Bus 15 IPS") :
+preset_idx == 3 ? strcpy(#p_name, "Clean Mastering GP9") :
+preset_idx == 4 ? strcpy(#p_name, "Hot Analog Drive 456") :
+                  strcpy(#p_name, "Vintage Flutter Deck");
+col255(222, 218, 210, 0.95);
+draw_text_l(#p_name, 528, 35, 4);
+// Downward triangle
+col255(196, 192, 184, 0.9);
+gfx_triangle(sx(692), sy(32), sx(701), sy(32), sx(696.5), sy(39));
+
+// Formula LEDs (456 | 900 | GP9)
+draw_led(762, 23, 3.8, formula == 0, 255, 174, 68);
+draw_led(795, 23, 3.8, formula == 1, 255, 174, 68);
+draw_led(828, 23, 3.8, formula == 2, 255, 174, 68);
+
+// Tape Speed Pill Switch (15 IPS vs 30 IPS) with smooth diffused glow
+col255(14, 14, 13, 1.0);
+fill_roundrect(916, 34, 38, 16, 8);
+col255(hover_ctrl == 14 ? 172 : 82, hover_ctrl == 14 ? 138 : 80, hover_ctrl == 14 ? 86 : 74, 0.8);
+stroke_roundrect(916, 34, 38, 16, 8);
+sp_tx = speed_mode ? 945 : 925;
+power_on ? draw_soft_glow(sp_tx, 42, 16.5, 255, 184, 82, 0.50);
+col255(156, 124, 72, 1.0);
+gfx_circle(sx(sp_tx), sy(42), sw(6.0), 1, 1);
+col255(238, 196, 126, 1.0);
+gfx_circle(sx(sp_tx - 0.5), sy(42 - 0.5), sw(4.6), 1, 1);
+col255(255, 232, 182, 0.85);
+gfx_circle(sx(sp_tx - 1.2), sy(42 - 1.2), sw(2.0), 1, 1);
+
+// Top-Right Settings Gear Icon
+col255(hover_ctrl == 15 || settings_open ? 235 : 178, hover_ctrl == 15 || settings_open ? 190 : 176, hover_ctrl == 15 || settings_open ? 110 : 170, 0.95);
+i = 0;
+loop(8,
+  ga = i * ($pi * 0.25);
+  draw_thick_line(1020 + sin(ga)*5.2, 35 - cos(ga)*5.2, 1020 + sin(ga)*8.4, 35 - cos(ga)*8.4, 2.2);
+  i += 1;
+);
+gfx_circle(sx(1020), sy(35), sw(5.2), 1, 1);
+col255(44, 44, 41, 1.0);
+gfx_circle(sx(1020), sy(35), sw(2.4), 1, 1);
+
+// Top-Right Machined SDF Power Button (cached sprite in buffer 5)
+pwr_sz = max(16, ceil(32.0 * sc));
+pwr_hov = (hover_ctrl == 16) ? 1 : 0;
+(pwr_sz != pwr_buf_w || lit_flag != pwr_cached_on || pwr_hov != pwr_cached_hov) ? (
+  pwr_buf_w = pwr_sz;
+  pwr_cached_on = lit_flag;
+  pwr_cached_hov = pwr_hov;
+  build_power_btn_cache(pwr_sz, sc, lit_flag, pwr_hov);
+);
+gfx_mode = 0;
+gfx_a = 1.0;
+gfx_x = floor(sx(1054) - pwr_sz * 0.5);
+gfx_y = floor(sy(35) - pwr_sz * 0.5);
+gfx_blit(5, 1, 0);
+power_on ? draw_soft_glow(1054, 35, 22.0, 250, 178, 76, 0.48);
+
+// 3. Transport Bay Dynamic Elements (ordered back-to-front for real physical tape layering)
+// Step A: Wound tape packs inside each reel
+draw_tape_pack(232, 240, reel_ang_l, r_pack_l);
+draw_tape_pack(888, 240, reel_ang_r, r_pack_r);
+
+// Step B: Realistic Wound Magnetic Oxide Tape Ribbon peeling off r_pack_l and winding onto r_pack_r
+draw_tape_path(tape_shimmer, power_on && !bypass_sw, r_pack_l, r_pack_r);
+
+// Step C: Front metallic NAB reel flanges & hubs over tape ends
+draw_reel_flange(232, 240, reel_ang_l, 0);
+draw_reel_flange(888, 240, reel_ang_r, 1);
+
+// Step D: Neve 33609-grade SDF VU Meters
+draw_studer_vu_meter(408, 122, s_vu, vu_env_l, power_on, 2);
+draw_studer_vu_meter(570, 122, s_vu, vu_env_r, power_on, 3);
+
+// Step E: Guide, Tension & Pinch Rollers
+draw_roller(204, 404, 21, -roller_ang * 2.8, 0);
+draw_roller(916, 404, 21, -roller_ang * 2.8, 0);
+draw_roller(370, 376, 31,  roller_ang * 1.9, 1);
+draw_roller(752, 376, 31,  roller_ang * 1.9, 1);
+
+// Pinch Roller & Capstan Shaft aligned seamlessly to tape ribbon nip at (680, 359.4)
+col255(24, 28, 30, 1.0);
+gfx_circle(sx(680), sy(352.8), sw(4.8), 1, 1);
+col255(178, 184, 186, 0.92);
+gfx_circle(sx(680), sy(352.8), sw(3.6), 1, 1);
+draw_roller(680, 381.8, 21, -roller_ang * 2.4, 0);
+
+// 4. Bottom Knobs (6 Cached Polished Rotating Knobs)
+draw_knob(0, 152, 516, (drive_db + 12.0) / 30.0,       hover_ctrl == 0, drag_ctrl == 0);
+draw_knob(1, 315, 516, (bias_pct + 50.0) / 100.0,      hover_ctrl == 1, drag_ctrl == 1);
+draw_knob(2, 478, 516, (hf_cal_db + 6.0) / 12.0,       hover_ctrl == 2, drag_ctrl == 2);
+draw_knob(3, 641, 516, low_bump_db / 6.0,              hover_ctrl == 3, drag_ctrl == 3);
+draw_knob(4, 804, 516, wow_flutter_pct / 100.0,        hover_ctrl == 4, drag_ctrl == 4);
+draw_knob(5, 967, 516, (output_db + 18.0) / 36.0,      hover_ctrl == 5, drag_ctrl == 5);
+knob_cached_w = max(8, (ceil(29.0 * sc * 1.16) + 2) * 2);
+
+// Knob Hover / Drag Value Tooltip
+active_k = drag_ctrl >= 0 ? drag_ctrl : (hover_ctrl >= 0 && hover_ctrl <= 5 ? hover_ctrl : -1);
+active_k >= 0 ? (
+  tkx = 152 + active_k * 163;
+  active_k == 0 ? sprintf(#v_str, "%+.1f dB", drive_db) :
+  active_k == 1 ? sprintf(#v_str, "%+.0f %%", bias_pct) :
+  active_k == 2 ? sprintf(#v_str, "%+.1f dB", hf_cal_db) :
+  active_k == 3 ? sprintf(#v_str, "+%.1f dB", low_bump_db) :
+  active_k == 4 ? sprintf(#v_str, "%.0f %%", wow_flutter_pct) :
+                  sprintf(#v_str, "%+.1f dB", output_db);
+  col255(18, 18, 17, 0.94);
+  fill_roundrect(tkx - 32, 476, 64, 18, 4);
+  col255(216, 172, 104, 0.85);
+  stroke_roundrect(tkx - 32, 476, 64, 18, 4);
+  col255(245, 224, 180, 1.0);
+  draw_text_c(#v_str, tkx, 485, 3);
+);
+
+// 5. Bottom Row Switches & LEDs
+draw_led(276, 600, 3.8, bypass_sw == 1, 255, 166, 64);
+draw_slide_switch(315, 600, 40, bypass_sw);
+
+draw_slide_switch(560, 600, 36, monitor_tape);
+
+draw_led(768, 600, 3.8, auto_gain == 1, 255, 178, 72);
+draw_slide_switch(804, 600, 36, auto_gain);
+
+// 6. Floating Preset Dropdown Menu (if open)
+menu_open ? (
+  col255(20, 22, 24, 0.97);
+  fill_roundrect(516, 54, 196, 168, 5);
+  col255(182, 146, 92, 0.85);
+  stroke_roundrect(516, 54, 196, 168, 5);
+  mi = 0;
+  loop(6,
+    miy = 54 + mi * 28;
+    is_m_hov = (mx >= 518 && mx <= 710 && my >= miy && my < miy + 28);
+    (mi == preset_idx || is_m_hov) ? (
+      col255(is_m_hov ? 64 : 46, is_m_hov ? 56 : 44, is_m_hov ? 42 : 34, 0.9);
+      fill_roundrect(519, miy + 2, 190, 24, 3);
+    );
+    mi == 0 ? strcpy(#m_str, "Studio Master 30 IPS") :
+    mi == 1 ? strcpy(#m_str, "Warm Mix Bus 15 IPS") :
+    mi == 2 ? strcpy(#m_str, "Punchy Drum Bus 15 IPS") :
+    mi == 3 ? strcpy(#m_str, "Clean Mastering GP9") :
+    mi == 4 ? strcpy(#m_str, "Hot Analog Drive 456") :
+              strcpy(#m_str, "Vintage Flutter Deck");
+    mi == preset_idx ? col255(245, 194, 112, 1.0) : col255(216, 214, 208, 0.92);
+    draw_text_l(#m_str, 528, miy + 14, 3);
+    mi += 1;
+  );
+);
+
+// 7. Floating Calibration Settings Popover (if open)
+settings_open ? (
+  col255(22, 24, 26, 0.97);
+  fill_roundrect(836, 56, 232, 120, 6);
+  col255(182, 146, 92, 0.85);
+  stroke_roundrect(836, 56, 232, 120, 6);
+
+  col255(204, 162, 102, 0.95);
+  draw_text_l("CALIBRATION SETTINGS", 850, 70, 3);
+  col255(80, 80, 76, 0.5);
+  draw_line_s(848, 80, 1056, 80);
+
+  // Row 1: Oversampling
+  col255(210, 208, 202, 0.92);
+  draw_text_l("Oversampling:", 850, 94, 3);
+  os_mode == 0 ? strcpy(#os_str, "1x (Eco)") : os_mode == 1 ? strcpy(#os_str, "2x HQ") : strcpy(#os_str, "4x Ultra");
+  col255(245, 194, 112, 1.0);
+  draw_text_r(#os_str, 1054, 94, 3);
+
+  // Row 2: VU Calibration
+  col255(210, 208, 202, 0.92);
+  draw_text_l("0 VU Reference:", 850, 124, 3);
+  vu_cal_mode == 0 ? strcpy(#vu_str, "-18 dBFS") : strcpy(#vu_str, "-14 dBFS");
+  col255(245, 194, 112, 1.0);
+  draw_text_r(#vu_str, 1054, 124, 3);
+
+  // Row 3: Tape Hiss
+  col255(210, 208, 202, 0.92);
+  draw_text_l("Analog Hiss:", 850, 154, 3);
+  noise_on == 0 ? strcpy(#ns_str, "Off") : strcpy(#ns_str, "Subtle");
+  col255(245, 194, 112, 1.0);
+  draw_text_r(#ns_str, 1054, 154, 3);
+);

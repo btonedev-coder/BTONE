@@ -2,7 +2,7 @@
 
 Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla), designed for Reaper and installable via **ReaPack**.
 
-All plugins are native JSFX (EEL2): zero-latency processing, resizable custom GUIs and full parameter automation.
+21 native JSFX (EEL2) plugins and racks: zero-latency processing, custom GUIs and full parameter automation. Only **BTONE 73 DRIVE** uses external GUI images (installed automatically by ReaPack); every other plugin is a single self-contained `.jsfx` file with a procedural GUI.
 
 ## 📦 Plugins Included
 
@@ -13,6 +13,13 @@ All plugins are native JSFX (EEL2): zero-latency processing, resizable custom GU
 | **BTONE - Tronboard** | Multi-FX Pedalboard | 12 serial slots and 46 effects across 6 categories (Dynamics, Drive, Amps, Cabs, Modulation, Delay/Reverb) |
 | **BTONE - SplitBoard MultiFX** | Multi-FX / Parallel Rig | 10 serial slots plus 2 parallel paths of 4 slots, 46 effects, 10 preset banks and blend/duck/spread |
 | **BTONE 73 DRIVE** | Overdrive / Preamp | Neve 1073-style preamp with transformer emulation, tilt EQ, soft clipping, Hi-Gain & Bright switches |
+
+### Modular Racks & Multi-FX
+
+| Plugin | Type | Description |
+|--------|------|-------------|
+| **BTONE - Modular FX Rack** | 4-Bay Multi-FX Rack | Four reorderable bays with 43 effects (12 modulation, 11 delay, 12 reverb/space, 8 utility), per-bay bypass, tempo sync and 8 factory presets + user slot |
+| **BTONE - RackLab** | Modular Console Rack | Seven reorderable slots and 29 modules (SSL, API, Neve, FET-76, Pultec, LA-2A, EL8, dbx, tape, Fairchild), preset chains, A/B compare and 1x/2x/4x oversampling |
 
 ### Console Strips & EQ
 
@@ -39,6 +46,12 @@ All plugins are native JSFX (EEL2): zero-latency processing, resizable custom GU
 | **BTONE - Teletonex B-2A** | Optical Compressor | LA-2A-style optical tube compressor/limiter with compress/limit modes and program-dependent release |
 | **BTONE - Darkchild-67** | Compressor / Vari-Mu | Fairchild 670-style stereo compressor with feedback topology, program-dependent release and tube coloration |
 
+### Tape & Saturation
+
+| Plugin | Type | Description |
+|--------|------|-------------|
+| **BTONE - Stuber A800** | Tape Machine Emulation | Studer A800-style reel-to-reel tape emulation with magnetic hysteresis, bias, HF cal, low bump, wow & flutter, three tape formulas, 15/30 IPS and six presets |
+
 ---
 
 ## 🚀 Installation via ReaPack (Recommended)
@@ -59,6 +72,8 @@ All plugins are native JSFX (EEL2): zero-latency processing, resizable custom GU
 4. Restart Reaper (or re-scan FX)
 
 > **BTONE 73 DRIVE** uses external GUI image files. ReaPack downloads and installs them automatically (declared via `provides:` in the JSFX header), so no manual steps are needed. If you update from an older version, run **Extensions → ReaPack → Synchronize packages**.
+>
+> All other plugins (including **Modular FX Rack**, **RackLab** and **Stuber A800**) are single self-contained `.jsfx` files with procedural GUIs and need no extra assets.
 
 ### 3. Use in Your Projects
 - **FX Browser** → Search "BTONE"
@@ -139,6 +154,59 @@ If you prefer not to use ReaPack:
 
 **Signal Chain:**
 `Input Gain → Transformer (HP→Body→HF) → Preamp Saturation → DC Block → Tilt EQ → Bright Boost → Soft Clip → Output LP → Level`
+
+### BTONE - Modular FX Rack
+**Category:** Multi-FX / Modular Rack  
+**Layout:** 4 reorderable bays, each with effect selector, bypass, up to 9 parameters, SYNC and FLAGS controls  
+**Presets:** 8 factory presets + 1 user preset slot (`Custom User Rig`)  
+
+**Effects (43):**
+- **Modulation (12):** Chorus (Analog / BBD / Dimension), Flanger, Phaser, Tremolo, Vibrato, Auto-Pan, Rotary Speaker, Ring Mod, Pitch Shifter / Doubler, Uni-Vibe, Harmonic Tremolo, Barberpole Flanger / Phaser
+- **Delay & Time (11):** Tape Echo, Analog / BBD Delay, Digital Delay, Ping-Pong, Slapback, Multi-Tap, Reverse Delay, Pitch / Granular Delay, Modulated Delay, Ducking Delay, Freeze / Loop Delay
+- **Reverb & Space (12):** Plate, Spring, Hall, Room, Chamber, Cathedral, Shimmer, Granular / Cloud, Reverse, Gated, Convolution / IR, Ambient / Freeze Reverb
+- **Utility (8):** Pre-Delay, Stereo Width / Imager, Mid-Side Processor, Ducker / Sidechain Envelope, High-Cut / Low-Cut (Tilt EQ), Freeze / Hold, Dry / Wet Mix & Kill-Dry, Tempo Sync (Straight / Dotted / Triplet)
+
+**Features:**
+- Click any bay title to change the effect, reorder bays or swap bay positions
+- Per-bay bypass, 8 color themes and 4 panel layouts
+- 8 factory presets: Vintage Studio Rig, Warm Tape Slap, Jet Stream Flange, Liquid 12-Stage, Cathedral Shimmer, Dub Space Echo, 80s Dimension & Plate, Clean Init Rack
+- Tempo sync for modulation and delay effects
+- Full parameter automation (`slider1`–`slider61`)
+- Zero-latency JSFX with no external assets
+
+### BTONE - RackLab
+**Category:** Modular Console Rack  
+**Slots:** 7 reorderable module slots (drag & drop or right-click to move, replace or remove)  
+
+**Modules (29):**
+- **SSL Series:** E-Series Brown EQ, E-Series Black EQ, 9000-Series Pink EQ, SSL Compressor, BUS-4000 Stereo Bus Comp, SSL Gate / Expander, Master Output
+- **API 500 Series:** 512C Preamp, 550A 3-Band EQ, 550B 4-Band EQ, 560 Graphic EQ, 565 Filter Bank, 525 Compressor, 527 Compressor, API Master Output
+- **Neve Series:** 1073 Preamp, 1073 EQ, 1081 EQ, 2264 Compressor, 88RS Gate / Expander, Neve Master Output
+- **Vintage FET / Tube / Tape:** FET-76 (1176), Pultec EQP-1B, Teletronix LA-2A, EL8 Distressor, dbx 902 De-Esser, dbx 160 Compressor / Limiter, Studer A800 Tape Deck, Fairchild 670 Vari-Mu
+
+**Features:**
+- Preset chains: Default SSL Strip, API 500 Console Rack, Neve Console Rack, 1073 + 1176 Vocal Strip, Pultec + 1176 Mastering Strip, Teletronix LA-2A + Pultec Chain, BUS-4000 Master Glue Chain, EL8 Distressor Drum / Mix, dbx 902 + LA-2A Vocal Chain, dbx 160 + 1073 Punch Chain, Studer A800 + 1073 Mastering, Fairchild 670 + Pultec Mastering, Vocal Presence, Drum Bus Punch, Mix Bus Polish (plus Reset All Flat)
+- A/B comparison, mono/stereo operation and global bypass
+- 1x / 2x / 4x oversampling
+- Stereo sidechain key inputs (`Key L` / `Key R`)
+- Rack state saved with the project via `@serialize`
+- Procedural GUI with no external assets
+
+### BTONE - Stuber A800
+**Category:** Tape Machine Emulation  
+**Controls:** Input Drive (-12 to +18 dB), Bias (-50% to +50%), HF Cal (-6 to +6 dB), Low Bump (0 to +6 dB), Wow & Flutter (0–100%), Output Trim (-18 to +18 dB), Tape Formula, Tape Speed, Bypass, Monitor Mode, Auto Gain, Preset, Power, Oversampling, VU Calibration and Tape Hiss.  
+**Tape formulas:** Ampex 456, BASF 900, Quantegy GP9  
+**Tape speeds:** 15 IPS, 30 IPS  
+**Oversampling:** 1x, 2x, 4x  
+
+**Presets (6):** Studio Master 30 IPS, Warm Mix Bus 15 IPS, Punchy Drum Bus 15 IPS, Clean Mastering GP9, Hot Analog Drive 456, Vintage Flutter Deck  
+
+**Features:**
+- Magnetic hysteresis core, pre/de-emphasis, head bump resonance, gap loss low-pass, transformer saturation and soft tape compression
+- Stereo wow & flutter with transport inertia and program-dependent modulation
+- Input/Tape monitoring, automatic gain compensation and calibrated VU metering (-18 / -14 dBFS)
+- 100% procedural vector GUI with animated reels, VU meters and machined knobs — zero external image assets
+- Full parameter automation
 
 ### BTONE - 80 Series
 **Category:** British Console Channel Strip  
