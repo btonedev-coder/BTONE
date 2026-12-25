@@ -1,10 +1,29 @@
 desc:BTONE - 80 Series (British Console Channel Strip)
 author:BTONE
-version:1.0.0
-changelog:Initial ReaPack release.
-about:British console channel strip: preamp with THD trim and 20 dB pad, 84-style EQ, diode-bridge compressor/limiter, gate/expander and TMT channel variance.
+version:1.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:British console channel strip: preamp with THD trim and 20 dB pad, 84-style EQ, diode-bridge compressor/limiter, gate/expander and TMT channel variance. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:channel strip eq compressor preamp console analog gate expander btone
 options:no_meter
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
+
 // BTONE 80 Series - Classic British Console Channel Strip
 // Native REAPER JSFX (EEL2)
 // Triple-buffered zero-flicker @gfx GUI (proportional 533x467 layout, default 746x654) + full analog-modeled DSP

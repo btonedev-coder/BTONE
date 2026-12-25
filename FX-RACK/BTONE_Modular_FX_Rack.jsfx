@@ -1,11 +1,29 @@
 desc:BTONE - Modular FX Rack (4-Bay 43-Effect Multi-FX)
 author:BTONE
-version:2.0.0
-changelog:Initial ReaPack release. Four-bay modular rack with 43 effects across modulation, delay, reverb/space and utility categories, 8 factory presets plus a user preset slot and full parameter automation.
-about:Modular multi-FX rack with four reorderable bays and 43 effects: 12 modulation, 11 delay, 12 reverb/space and 8 utility effects. Features per-bay bypass, 8 color themes, 4 panel layouts, tempo sync, 8 factory presets plus 1 user preset. Zero-latency JSFX.
+version:2.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:Modular multi-FX rack with four reorderable bays and 43 effects: 12 modulation, 11 delay, 12 reverb/space and 8 utility effects. Features per-bay bypass, 8 color themes, 4 panel layouts, tempo sync, 8 factory presets plus 1 user preset. Zero-latency JSFX. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:multi-fx modular rack chorus flanger phaser tremolo delay reverb utility btone
 options:no_meter
 options:gfx_hz=60
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 // Native REAPER EEL2 JSFX Plugin — 4-Bay Modular 43-Effect Architecture
 // Click any module title to swap effects (43 FX in 4 categories) or reorder bays

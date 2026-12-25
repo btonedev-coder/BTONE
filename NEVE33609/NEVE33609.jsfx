@@ -1,9 +1,27 @@
 desc:BTONE - Neve 33609
 author:BTONE
-version:1.0.1
-changelog:New GUI with photorealistic 3D BTONE 80 Series-style fluted and Marconi knobs, cached rendering and improved faceplate graphics.
-about:Neve 33609-style diode-bridge stereo compressor/limiter with separate compressor and limiter sections, dual mono or stereo link.
+version:1.0.2
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:Neve 33609-style diode-bridge stereo compressor/limiter with separate compressor and limiter sections, dual mono or stereo link. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:dynamics compressor limiter diode-bridge stereo dual-mono vintage neve btone
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 // Hidden native sliders (UI is 100% custom @gfx faceplate; full DAW automation preserved)
 slider1:comp_th_l=-8<-20,10,0.5>-L Comp Threshold (dBu)

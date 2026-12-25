@@ -1,10 +1,29 @@
 desc:BTONE - RackLab (Modular Console Rack)
 author:BTONE
-version:1.0.0
-changelog:Initial ReaPack release. Seven-slot modular console rack with 29 modules, factory preset chains, A/B compare and 1x/2x/4x oversampling.
-about:Modular console rack with 7 reorderable slots and 29 modules covering SSL, API, Neve, vintage FET/tube, tape and bus processors. Includes factory preset chains, A/B comparison, 1x/2x/4x oversampling, mono/stereo operation and sidechain inputs.
+version:1.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:Modular console rack with 7 reorderable slots and 29 modules covering SSL, API, Neve, vintage FET/tube, tape and bus processors. Includes factory preset chains, A/B comparison, 1x/2x/4x oversampling, mono/stereo operation and sidechain inputs. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:racklab console eq compressor limiter fet 1176 gate preamp api ssl neve pultec la2a distressor tape modular rack btone
 options:no_meter
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
+
 in_pin:Left Input
 in_pin:Right Input
 in_pin:Key L (Sidechain)

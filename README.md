@@ -1,8 +1,8 @@
 # BTONE Effects Collection for Reaper
 
-Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla), designed for Reaper and installable via **ReaPack**.
+Professional audio effects plugins developed by **BTONE** (Bryan Durán Badilla), designed for Reaper, released as **free and open-source software** under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**, and installable via **ReaPack**.
 
-21 native JSFX (EEL2) plugins and racks: zero-latency processing, custom GUIs and full parameter automation. Only **BTONE 73 DRIVE** uses external GUI images (installed automatically by ReaPack); every other plugin is a single self-contained `.jsfx` file with a procedural GUI.
+21 native JSFX (EEL2) plugins and racks: zero-latency processing, custom GUIs and full parameter automation. All of them are libre software: you can use, study, share, modify and redistribute them under the terms of the GPLv3. Only **BTONE 73 DRIVE** uses external GUI images (installed automatically by ReaPack); every other plugin is a single self-contained `.jsfx` file with a procedural GUI.
 
 ## 📦 Plugins Included
 
@@ -306,7 +306,21 @@ Same compressor engine as the BUS-4000 with fully independent left/right thresho
 ---
 
 ## 📄 License
-Proprietary - Free for personal use. Contact for commercial licensing.
+
+Copyright (C) 2026 Bryan Durán Badilla (BTONE).
+
+This project is **free and open-source software** released under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). The complete license text is available in the [`LICENSE`](LICENSE) file.
+
+You are free to:
+
+- **Use** the plugins for any purpose, including commercial use.
+- **Study** the source code and adapt it to your needs.
+- **Share** the plugins with others.
+- **Modify** the plugins and distribute your improved versions.
+
+These freedoms are protected by copyleft: if you distribute the plugins or a modified version, you must do so under the same GPLv3-or-later license and make the corresponding source code available. The software is provided **without any warranty**, without even the implied warranty of merchantability or fitness for a particular purpose. See the `LICENSE` file for the full terms.
+
+Each plugin file includes the GPLv3 notice and the SPDX identifier `GPL-3.0-or-later` in its header.
 
 ---
 

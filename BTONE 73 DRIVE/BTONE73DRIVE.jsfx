@@ -1,8 +1,8 @@
 desc:BTONE 73 DRIVE
 author:BTONE
-version:1.0.1
-changelog: ReaPack now installs the GUI image assets automatically.
-about:Neve 1073-style preamp and overdrive pedal with transformer saturation, tilt EQ, soft clipping, Hi-Gain and Bright switches.
+version:1.0.2
+changelog: Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:Neve 1073-style preamp and overdrive pedal with transformer saturation, tilt EQ, soft clipping, Hi-Gain and Bright switches. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:overdrive neve 1073 transformer saturation pedal
 options:no_meter
 provides:
@@ -25,6 +25,24 @@ provides:
   BTONE73DRIVE_switch_off.png
   BTONE73DRIVE_button_up.png
   BTONE73DRIVE_button_down.png
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 slider1:slider_input=50<0,100,0.1>-INPUT
 slider2:slider_drive=30<0,100,0.1>-DRIVE

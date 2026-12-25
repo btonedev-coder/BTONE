@@ -1,10 +1,29 @@
 desc:BTONE - B4000 E (Console Channel Strip)
 author:BTONE
-version:1.0.0
-changelog:Initial release with full SSL 4000 E style architecture, BLK/BRN EQ modes, dynamics, filters and triple-buffered @gfx GUI.
-about:BTONE B4000 E Console Channel Strip: Line/Mic preamp with XFMR transformer saturation, Flip and -20dB pad, Soft-knee VCA compressor, Expander/Gate with GR LEDs, HPF/LPF filters with sidechain routing, 4-band parametric EQ with Black (242) and Brown (02) circuit modes, and calibrated output fader.
+version:1.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:BTONE B4000 E Console Channel Strip: Line/Mic preamp with XFMR transformer saturation, Flip and -20dB pad, Soft-knee VCA compressor, Expander/Gate with GR LEDs, HPF/LPF filters with sidechain routing, 4-band parametric EQ with Black (242) and Brown (02) circuit modes, and calibrated output fader. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:channel strip eq compressor gate expander preamp console analog ssl btone
 options:no_meter
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
+
 // BTONE B4000 E - Classic British 4000 E Console Channel Strip
 // Native REAPER JSFX (EEL2)
 // Triple-buffered zero-flicker @gfx GUI (proportional 540x760 layout, default 580x816) + full analog-modeled DSP

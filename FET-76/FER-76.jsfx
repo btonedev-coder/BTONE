@@ -1,9 +1,27 @@
 desc:BTONE - FET-76 (1176 Emulation)
 author:BTONE
-version:1.0.0
-changelog:Initial ReaPack release.
-about:1176-style FET compressor with four ratios plus all-buttons mode, fast attack/release and 2x oversampling.
+version:1.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:1176-style FET compressor with four ratios plus all-buttons mode, fast attack/release and 2x oversampling. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:dynamics compressor limiter fet vintage fast btone
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 // Hidden native sliders (UI is 100% custom @gfx faceplate; full DAW automation preserved)
 slider1:input_knob=50<0,100,0.1>-Input

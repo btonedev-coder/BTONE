@@ -1,10 +1,28 @@
 desc:BTONE - Stuber A800 (Reel-to-Reel Tape Machine Emulation)
 author:BTONE
-version:1.0.0
-changelog:Initial ReaPack release. Analog tape machine emulation with magnetic hysteresis, three tape formulas, 15/30 IPS speeds, wow and flutter, six presets and procedural GUI.
-about:Studer A800-style reel-to-reel tape machine emulation with input drive, bias, HF calibration, low bump, wow and flutter, output trim, Ampex 456 / BASF 900 / Quantegy GP9 formulas, 15/30 IPS speeds, tape hiss, 1x/2x/4x oversampling and six factory presets. Zero external assets.
+version:1.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:Studer A800-style reel-to-reel tape machine emulation with input drive, bias, HF calibration, low bump, wow and flutter, output trim, Ampex 456 / BASF 900 / Quantegy GP9 formulas, 15/30 IPS speeds, tape hiss, 1x/2x/4x oversampling and six factory presets. Zero external assets. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:tape saturation vintage analog mastering studer a800 hysteresis wow flutter btone
 options:no_meter
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 // BTONE STUBER A800 EMULATION - Native REAPER JSFX (EEL2)
 // Zero external graphics: 100% procedural @gfx vector & shader rendering

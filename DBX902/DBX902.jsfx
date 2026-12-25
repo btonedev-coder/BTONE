@@ -1,9 +1,27 @@
 desc:BTONE - dbx 902 De-Esser
 author:BTONE
-version:1.0.0
-changelog:Initial ReaPack release.
-about:dbx 902-style de-esser with frequency and range controls plus broadband or HF-only detection.
+version:1.0.1
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:dbx 902-style de-esser with frequency and range controls plus broadband or HF-only detection. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:dynamics de-esser sibilance vca rms vintage vocal btone
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 // Hidden native sliders (UI 100% custom @gfx; automatización DAW completa preservada)
 slider1:freq_pos=0.5<0,1,0.002>-Frequency (800Hz - 8kHz)

@@ -1,9 +1,27 @@
 desc:BTONE - API 2500 Bus Compressor
 author:BTONE
-version:1.0.1
-changelog:Redesigned GUI with photorealistic 3D API-style pointer knobs, cached knob rendering and improved faceplate graphics.
-about:API 2500-style stereo VCA bus compressor with feedback and feedforward topologies, Thrust sidechain shaping, variable release and L/R link.
+version:1.0.2
+changelog:Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.
+about:API 2500-style stereo VCA bus compressor with feedback and feedforward topologies, Thrust sidechain shaping, variable release and L/R link. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
 tags:dynamics compressor bus stereo vca thrust api 2500 feedback feedforward btone
+// ============================================================================
+//  Copyright (C) 2026 Bryan Durán Badilla (BTONE)
+//
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// ============================================================================
 
 // Hidden native sliders (UI is 100% custom @gfx faceplate; full DAW automation preserved)
 slider1:thresh_db=0<-20,10,0.2>-Threshold (dBu)
