@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="BTONE" commit="7169ca152465f1b22c748b1e1c84c838523d5f57">
+<index version="1" name="BTONE" commit="f6c02df6ba20b6092c1b7b9eec75302644f18ad2">
   <category name="80SERIES">
     <reapack name="BTONE_80_Series11.jsfx" type="effect" desc="BTONE - 80 Series (British Console Channel Strip)">
       <metadata>
@@ -7,13 +7,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 British console channel strip: preamp with THD trim and 20 dB pad, 84-style EQ, diode-bridge compressor/limiter, gate/expander and TMT channel variance.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 British console channel strip: preamp with THD trim and 20 dB pad, 84-style EQ, diode-bridge compressor/limiter, gate/expander and TMT channel variance. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/80SERIES/BTONE_80_Series11.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/80SERIES/BTONE_80_Series11.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -24,7 +28,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 API 2500-style stereo VCA bus compressor with feedback and feedforward topologies, Thrust sidechain shaping, variable release and L/R link.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 API 2500-style stereo VCA bus compressor with feedback and feedforward topologies, Thrust sidechain shaping, variable release and L/R link. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
@@ -36,6 +40,10 @@
         <changelog><![CDATA[Redesigned GUI with photorealistic 3D API-style pointer knobs, cached knob rendering and improved faceplate graphics.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/API2500/API2500.jsfx</source>
       </version>
+      <version name="1.0.2" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/API2500/API2500.jsfx</source>
+      </version>
     </reapack>
   </category>
   <category name="BTONE - Tronboard">
@@ -45,13 +53,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Multi-FX pedalboard with 12 serial slots and 46 effects across dynamics, drive, amps, cabinets, modulation and delay/reverb.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Multi-FX pedalboard with 12 serial slots and 46 effects across dynamics, drive, amps, cabinets, modulation and delay/reverb. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-11-25T22:32:23Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/BTONE%20-%20Tronboard/tronboard.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%20-%20Tronboard/tronboard.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -62,7 +74,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Neve 1073-style preamp and overdrive pedal with transformer saturation, tilt EQ, soft clipping, Hi-Gain and Bright switches.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Neve 1073-style preamp and overdrive pedal with transformer saturation, tilt EQ, soft clipping, Hi-Gain and Bright switches. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
@@ -92,6 +104,29 @@
         <source file="BTONE73DRIVE_button_up.png">https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/BTONE%2073%20DRIVE/BTONE73DRIVE_button_up.png</source>
         <source file="BTONE73DRIVE_button_down.png">https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/BTONE%2073%20DRIVE/BTONE73DRIVE_button_down.png</source>
       </version>
+      <version name="1.0.2" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE.jsfx</source>
+        <source file="BTONE73DRIVE_bg.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_bg.png</source>
+        <source file="BTONE73DRIVE_toggle_off.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_toggle_off.png</source>
+        <source file="BTONE73DRIVE_toggle_on.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_toggle_on.png</source>
+        <source file="BTONE73DRIVE_led_off.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_led_off.png</source>
+        <source file="BTONE73DRIVE_ptr_input.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_input.png</source>
+        <source file="BTONE73DRIVE_ptr_drive.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_drive.png</source>
+        <source file="BTONE73DRIVE_ptr_tone.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_tone.png</source>
+        <source file="BTONE73DRIVE_ptr_output.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_output.png</source>
+        <source file="BTONE73DRIVE_ptr_transformer.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_transformer.png</source>
+        <source file="BTONE73DRIVE_ptr_softclip.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_ptr_softclip.png</source>
+        <source file="BTONE73DRIVE_knob_drive.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_knob_drive.png</source>
+        <source file="BTONE73DRIVE_knob_strip.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_knob_strip.png</source>
+        <source file="BTONE73DRIVE_knob_drive_strip.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_knob_drive_strip.png</source>
+        <source file="BTONE73DRIVE_light_on.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_light_on.png</source>
+        <source file="BTONE73DRIVE_light_off.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_light_off.png</source>
+        <source file="BTONE73DRIVE_switch_on.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_switch_on.png</source>
+        <source file="BTONE73DRIVE_switch_off.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_switch_off.png</source>
+        <source file="BTONE73DRIVE_button_up.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_button_up.png</source>
+        <source file="BTONE73DRIVE_button_down.png">https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BTONE%2073%20DRIVE/BTONE73DRIVE_button_down.png</source>
+      </version>
     </reapack>
   </category>
   <category name="BUS4000">
@@ -101,7 +136,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 SSL-style VCA bus compressor for mix glue with fixed attack/release curves, sidechain high-pass filter and parallel mix.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 SSL-style VCA bus compressor for mix glue with fixed attack/release curves, sidechain high-pass filter and parallel mix. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
@@ -113,6 +148,10 @@
         <changelog><![CDATA[Redesigned GUI with photorealistic 3D SSL-style 7-lobed knobs, cached knob rendering and improved faceplate graphics.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/BUS4000/BUS4000.jsfx</source>
       </version>
+      <version name="1.0.2" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BUS4000/BUS4000.jsfx</source>
+      </version>
     </reapack>
   </category>
   <category name="BUS4000-DUAL">
@@ -122,7 +161,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Dual-mono version of the BUS-4000 VCA bus compressor with independent left/right settings and optional stereo link.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Dual-mono version of the BUS-4000 VCA bus compressor with independent left/right settings and optional stereo link. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
@@ -134,6 +173,10 @@
         <changelog><![CDATA[Redesigned GUI with photorealistic 3D SSL-style 7-lobed knobs, cached knob rendering and improved faceplate graphics.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/BUS4000-DUAL/BUS4000-DUAL.jsfx</source>
       </version>
+      <version name="1.0.2" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/BUS4000-DUAL/BUS4000-DUAL.jsfx</source>
+      </version>
     </reapack>
   </category>
   <category name="CLASSICCONSOLE">
@@ -143,7 +186,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular analog console channel strip. Preamp + 4-band EQ + compressor/limiter with SSL, Neve, API, Trident and Helios inspired voicings. Zero-latency JSFX.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular analog console channel strip. Preamp + 4-band EQ + compressor/limiter with SSL, Neve, API, Trident and Helios inspired voicings. Zero-latency JSFX. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
@@ -154,6 +197,10 @@
         <changelog><![CDATA[New GUI with photorealistic 3D console knobs and cached rendering. Improved faceplate graphics and smoother knob interaction.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/CLASSICCONSOLE/CLASSICCONSOLE.jsfx</source>
       </version>
+      <version name="1.1.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/CLASSICCONSOLE/CLASSICCONSOLE.jsfx</source>
+      </version>
     </reapack>
   </category>
   <category name="DARKCHILD-67">
@@ -163,13 +210,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Fairchild 670-style vari-mu stereo compressor with feedback topology, program-dependent release and tube coloration.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Fairchild 670-style vari-mu stereo compressor with feedback topology, program-dependent release and tube coloration. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.2.1" author="BTONE" time="2026-12-09T21:32:39Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/DARKCHILD-67/DARKCHILD-67.jsfx</source>
+      </version>
+      <version name="1.2.2" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/DARKCHILD-67/DARKCHILD-67.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -180,13 +231,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 dbx 160-style VCA compressor/limiter with RMS detection, over-easy compression curve and stereo, dual-mono and mid/side modes.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 dbx 160-style VCA compressor/limiter with RMS detection, over-easy compression curve and stereo, dual-mono and mid/side modes. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/DBX160/DBX160-2.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/DBX160/DBX160-2.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -197,13 +252,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 dbx 902-style de-esser with frequency and range controls plus broadband or HF-only detection.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 dbx 902-style de-esser with frequency and range controls plus broadband or HF-only detection. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/DBX902/DBX902.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/DBX902/DBX902.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -214,13 +273,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Empirical Labs EL8 Distressor-style VCA compressor with opto/nuke ratios, detector and audio modes, Dist 2/Dist 3 saturation and parallel mix.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Empirical Labs EL8 Distressor-style VCA compressor with opto/nuke ratios, detector and audio modes, Dist 2/Dist 3 saturation and parallel mix. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/DISTRESSOR%201/DESTRESSOR.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/DISTRESSOR%201/DESTRESSOR.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -231,13 +294,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Fairchild 670-style vari-mu stereo compressor/limiter with six time constants, lat/vert operation and tube coloration.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Fairchild 670-style vari-mu stereo compressor/limiter with six time constants, lat/vert operation and tube coloration. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/FAIRCHILD670/FAIRCHILD670.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/FAIRCHILD670/FAIRCHILD670.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -248,13 +315,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 1176-style FET compressor with four ratios plus all-buttons mode, fast attack/release and 2x oversampling.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 1176-style FET compressor with four ratios plus all-buttons mode, fast attack/release and 2x oversampling. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/FET-76/FER-76.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/FET-76/FER-76.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -265,13 +336,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular multi-FX rack with four reorderable bays and 43 effects: 12 modulation, 11 delay, 12 reverb/space and 8 utility effects. Features per-bay bypass, 8 color themes, 4 panel layouts, tempo sync, 8 factory presets plus 1 user preset. Zero-latency JSFX.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular multi-FX rack with four reorderable bays and 43 effects: 12 modulation, 11 delay, 12 reverb/space and 8 utility effects. Features per-bay bypass, 8 color themes, 4 panel layouts, tempo sync, 8 factory presets plus 1 user preset. Zero-latency JSFX. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="2.0.0" author="BTONE" time="2026-12-20T03:11:11Z">
         <changelog><![CDATA[Initial ReaPack release. Four-bay modular rack with 43 effects across modulation, delay, reverb/space and utility categories, 8 factory presets plus a user preset slot and full parameter automation.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/7169ca152465f1b22c748b1e1c84c838523d5f57/FX-RACK/BTONE_Modular_FX_Rack.jsfx</source>
+      </version>
+      <version name="2.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/FX-RACK/BTONE_Modular_FX_Rack.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -282,7 +357,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Neve 33609-style diode-bridge stereo compressor/limiter with separate compressor and limiter sections, dual mono or stereo link.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Neve 33609-style diode-bridge stereo compressor/limiter with separate compressor and limiter sections, dual mono or stereo link. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
@@ -294,6 +369,10 @@
         <changelog><![CDATA[New GUI with photorealistic 3D BTONE 80 Series-style fluted and Marconi knobs, cached rendering and improved faceplate graphics.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/NEVE33609/NEVE33609.jsfx</source>
       </version>
+      <version name="1.0.2" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/NEVE33609/NEVE33609.jsfx</source>
+      </version>
     </reapack>
   </category>
   <category name="PULTEQ">
@@ -303,13 +382,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Pultec EQP-1B-style passive tube EQ with low boost/attenuation, high boost with bandwidth control and high attenuation.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Pultec EQP-1B-style passive tube EQ with low boost/attenuation, high boost with bandwidth control and high attenuation. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/PULTEQ/PULTEQ-2.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/PULTEQ/PULTEQ-2.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -320,13 +403,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular console rack with 7 reorderable slots and 29 modules covering SSL, API, Neve, vintage FET/tube, tape and bus processors. Includes factory preset chains, A/B comparison, 1x/2x/4x oversampling, mono/stereo operation and sidechain inputs.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Modular console rack with 7 reorderable slots and 29 modules covering SSL, API, Neve, vintage FET/tube, tape and bus processors. Includes factory preset chains, A/B comparison, 1x/2x/4x oversampling, mono/stereo operation and sidechain inputs. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-20T03:11:11Z">
         <changelog><![CDATA[Initial ReaPack release. Seven-slot modular console rack with 29 modules, factory preset chains, A/B compare and 1x/2x/4x oversampling.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/7169ca152465f1b22c748b1e1c84c838523d5f57/RACKLAB/RackLab.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/RACKLAB/RackLab.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -337,13 +424,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Guitar multi-FX and amp modeler with 10 serial pre-FX slots plus two parallel paths (Dry/Modulation and Stereo Ambience). 46 effects, 10 factory preset banks with rename, parallel blend, duck, phase invert and stereo spread. Zero-latency JSFX.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Guitar multi-FX and amp modeler with 10 serial pre-FX slots plus two parallel paths (Dry/Modulation and Stereo Ambience). 46 effects, 10 factory preset banks with rename, parallel blend, duck, phase invert and stereo spread. Zero-latency JSFX. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="2.1.0" author="BTONE" time="2026-12-11T04:29:38Z">
         <changelog><![CDATA[Initial ReaPack release. 18 slots (10 serial + 2 parallel paths of 4), 46 effects and 10 factory preset banks.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/dfea81cf9d87913ed33334f334644aee97483917/SPLITBOARD/SplitBoard_MultiFX.jsfx</source>
+      </version>
+      <version name="2.1.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/SPLITBOARD/SplitBoard_MultiFX.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -354,13 +445,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 BTONE B4000 E Console Channel Strip: Line/Mic preamp with XFMR transformer saturation, Flip and -20dB pad, Soft-knee VCA compressor, Expander/Gate with GR LEDs, HPF/LPF filters with sidechain routing, 4-band parametric EQ with Black (242) and Brown (02) circuit modes, and calibrated output fader.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 BTONE B4000 E Console Channel Strip: Line/Mic preamp with XFMR transformer saturation, Flip and -20dB pad, Soft-knee VCA compressor, Expander/Gate with GR LEDs, HPF/LPF filters with sidechain routing, 4-band parametric EQ with Black (242) and Brown (02) circuit modes, and calibrated output fader. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-15T02:09:20Z">
         <changelog><![CDATA[Initial release with full SSL 4000 E style architecture, BLK/BRN EQ modes, dynamics, filters and triple-buffered @gfx GUI.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/2bfed9382dd04e91cc7bcd07bbf4da386352d21d/SSL4000CHANNEL/BTONE%20-%20B4000%20E.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/SSL4000CHANNEL/BTONE%20-%20B4000%20E.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -371,13 +466,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Studer A800-style reel-to-reel tape machine emulation with input drive, bias, HF calibration, low bump, wow and flutter, output trim, Ampex 456 / BASF 900 / Quantegy GP9 formulas, 15/30 IPS speeds, tape hiss, 1x/2x/4x oversampling and six factory presets. Zero external assets.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Studer A800-style reel-to-reel tape machine emulation with input drive, bias, HF calibration, low bump, wow and flutter, output trim, Ampex 456 / BASF 900 / Quantegy GP9 formulas, 15/30 IPS speeds, tape hiss, 1x/2x/4x oversampling and six factory presets. Zero external assets. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-20T03:11:11Z">
         <changelog><![CDATA[Initial ReaPack release. Analog tape machine emulation with magnetic hysteresis, three tape formulas, 15/30 IPS speeds, wow and flutter, six presets and procedural GUI.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/7169ca152465f1b22c748b1e1c84c838523d5f57/STUBER800/BTONE_Stuber_A800.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/STUBER800/BTONE_Stuber_A800.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -388,13 +487,17 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Teletonex B-2A-style optical tube compressor/limiter with compress/limit modes and program-dependent release.\par}
+{\pard \ql \f0 \fs24 \sa180 \li0 \fi0 Teletonex B-2A-style optical tube compressor/limiter with compress/limit modes and program-dependent release. Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).\par}
 }
 ]]></description>
       </metadata>
       <version name="1.0.0" author="BTONE" time="2026-12-14T17:18:56Z">
         <changelog><![CDATA[Initial ReaPack release.]]></changelog>
         <source>https://github.com/btonedev-coder/BTONE/raw/fa2a83e0297ad066d550438b1302810fb9fab3f9/TELETONEX/TELETONEX.jsfx</source>
+      </version>
+      <version name="1.0.1" author="BTONE" time="2026-12-25T23:15:43Z">
+        <changelog><![CDATA[Add GNU GPL v3.0 or later license (GPL-3.0-or-later); plugin is now free and open-source software.]]></changelog>
+        <source>https://github.com/btonedev-coder/BTONE/raw/f6c02df6ba20b6092c1b7b9eec75302644f18ad2/TELETONEX/TELETONEX.jsfx</source>
       </version>
     </reapack>
   </category>
